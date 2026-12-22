@@ -3,7 +3,7 @@
 import { MagnifyingGlassIcon, NavigationArrowIcon, SpinnerGapIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import { getCountry } from "@/lib/countries";
-import { searchCity } from "@/lib/geo";
+import { searchCity, submitCity } from "@/lib/geo";
 import type { Place } from "@/lib/types";
 import { placeAt, useTrip } from "./trip";
 
@@ -26,13 +26,23 @@ export function Picker({ onDone }: { onDone?: () => void }) {
   const [found, setFound] = useState<Place[] | null>(null);
   const [error, setError] = useState("");
   const [locating, setLocating] = useState(false);
+  // Saran sambil mengetik tidak tersedia: cari hanya saat tombol ditekan.
+  const [manual, setManual] = useState(false);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     setError("");
     if (q.trim().length < 2) return setFound(null);
     const ac = new AbortController();
     const t = setTimeout(() => {
-      searchCity(q.trim(), ac.signal).then(setFound, (e) => !ac.signal.aborted && setError(e.message));
+      searchCity(q.trim(), ac.signal).then(
+        (r) => {
+          if (ac.signal.aborted) return;
+          setManual(!r);
+          setFound(r);
+        },
+        (e) => !ac.signal.aborted && setError(e.message),
+      );
     }, 350);
     return () => {
       clearTimeout(t);
@@ -43,6 +53,19 @@ export function Picker({ onDone }: { onDone?: () => void }) {
   const choose = (p: Place, here = false) => {
     setDest(p, here);
     onDone?.();
+  };
+
+  const submit = async () => {
+    if (!manual || searching || q.trim().length < 2) return;
+    setError("");
+    setSearching(true);
+    try {
+      setFound(await submitCity(q.trim()));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSearching(false);
+    }
   };
 
   const useHere = async () => {
@@ -64,13 +87,21 @@ export function Picker({ onDone }: { onDone?: () => void }) {
         {locating ? "Mencari posisi Anda" : "Pakai lokasi saya sekarang"}
       </button>
 
-      <label className="field">
-        <span>Atau cari kota tujuan</span>
-        <span className="input-icon">
-          <MagnifyingGlassIcon weight="bold" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Misalnya Osaka atau Madinah" autoComplete="off" />
-        </span>
-      </label>
+      <form role="search" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <label className="field">
+          <span>Atau cari kota tujuan</span>
+          <span className="input-icon">
+            <MagnifyingGlassIcon weight="bold" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Misalnya Osaka atau Madinah" autoComplete="off" enterKeyHint="search" readOnly={searching} />
+          </span>
+        </label>
+        {manual && q.trim().length >= 2 && !found && (
+          <button className="btn btn-ink btn-wide" disabled={searching}>
+            {searching ? <SpinnerGapIcon className="spin" weight="bold" /> : <MagnifyingGlassIcon weight="bold" />}
+            {searching ? "Mencari kota" : `Cari “${q.trim()}”`}
+          </button>
+        )}
+      </form>
 
       {error && <p className="notice notice-bad" role="alert">{error}</p>}
 
@@ -93,6 +124,7 @@ export function Picker({ onDone }: { onDone?: () => void }) {
               </li>
             ))}
       </ul>
+      {!!found?.length && <p className="fine">Data kota dari OpenStreetMap.</p>}
       {found?.length === 0 && <p className="muted">Tidak ada kota bernama “{q}”. Periksa ejaannya, atau tulis dalam bahasa Inggris.</p>}
     </div>
   );

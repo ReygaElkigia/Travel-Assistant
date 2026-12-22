@@ -39,6 +39,28 @@ function toPlace(f: PhotonFeature, local?: PhotonFeature): Place {
   };
 }
 
+/** Photon adalah server demo tanpa jaminan. Kalau gagal, lewati dulu beberapa menit supaya pengguna tidak menunggu lagi. */
+let photonDownUntil = 0;
+
+class PhotonDown extends Error {}
+
+async function photonJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const ac = new AbortController();
+  const stop = () => ac.abort();
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop);
+  const t = setTimeout(stop, 5000);
+  try {
+    return await getJson<T>(url, ac.signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new PhotonDown();
+  } finally {
+    clearTimeout(t);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
 /** Nama Latin untuk pengguna dan nama aksara setempat dalam satu hasil. */
 async function photon(path: string, params: URLSearchParams, signal?: AbortSignal): Promise<Place[]> {
   const en = new URLSearchParams(params);
@@ -47,15 +69,82 @@ async function photon(path: string, params: URLSearchParams, signal?: AbortSigna
   const own = new URLSearchParams(params);
   own.set("lang", "default");
   type R = { features: PhotonFeature[] };
-  const [a, b] = await Promise.all([
-    getJson<R>(`${PHOTON}${path}?${en}`, signal),
-    getJson<R>(`${PHOTON}${path}?${own}`, signal).catch(() => ({ features: [] }) as R),
-  ]);
+  if (Date.now() < photonDownUntil) throw new PhotonDown();
+  let a: R, b: R;
+  try {
+    [a, b] = await Promise.all([
+      photonJson<R>(`${PHOTON}${path}?${en}`, signal),
+      photonJson<R>(`${PHOTON}${path}?${own}`, signal).catch(() => ({ features: [] }) as R),
+    ]);
+  } catch (e) {
+    if (e instanceof PhotonDown) photonDownUntil = Date.now() + 5 * 60_000;
+    throw e;
+  }
   const locals = new Map(b.features.map((f) => [`${f.properties.osm_type}${f.properties.osm_id}`, f]));
   const seen = new Set<string>();
   return a.features
     .map((f) => toPlace(f, locals.get(`${f.properties.osm_type}${f.properties.osm_id}`)))
     .filter((p) => !seen.has(p.id) && seen.add(p.id));
+}
+
+/*
+ * Cadangan: Nominatim milik OpenStreetMap. Aturannya (operations.osmfoundation.org/policies/nominatim):
+ * paling banyak 1 permintaan per detik, hasil disimpan, dan tidak boleh dipakai untuk saran sambil mengetik.
+ * Jadi panggil hanya setelah pengguna menekan tombol.
+ */
+const NOMINATIM = "https://nominatim.openstreetmap.org";
+type NominatimHit = {
+  osm_type: string;
+  osm_id: number;
+  lat: string;
+  lon: string;
+  name?: string;
+  address?: Record<string, string>;
+  namedetails?: Record<string, string> | null;
+};
+const nominatimCache = new Map<string, NominatimHit[]>();
+let nominatimQueue: Promise<unknown> = Promise.resolve();
+
+async function nominatim(path: "/search" | "/reverse", params: Record<string, string>): Promise<Place[]> {
+  const url = `${NOMINATIM}${path}?${new URLSearchParams({ ...params, format: "jsonv2", addressdetails: "1", namedetails: "1", "accept-language": "en" })}`;
+  let hits = nominatimCache.get(url);
+  if (!hits) {
+    const job = nominatimQueue.then(() => getJson<NominatimHit[] | NominatimHit | { error: string }>(url));
+    nominatimQueue = job.catch(() => {}).then(() => new Promise((r) => setTimeout(r, 1100)));
+    const r = await job;
+    hits = Array.isArray(r) ? r : "osm_id" in r ? [r] : [];
+    nominatimCache.set(url, hits);
+  }
+  return hits.map((h) => {
+    const a = h.address ?? {};
+    const local = h.namedetails?.name;
+    return {
+      ...toPlace({
+        geometry: { coordinates: [Number(h.lon), Number(h.lat)] },
+        properties: {
+          osm_type: h.osm_type[0].toUpperCase(), osm_id: h.osm_id, name: h.name || undefined, street: a.road, housenumber: a.house_number,
+          locality: a.neighbourhood, district: a.suburb ?? a.quarter, city: a.city ?? a.town ?? a.village, state: a.state ?? a.province,
+          country: a.country, countrycode: a.country_code,
+        },
+      }),
+      local,
+    };
+  });
+}
+
+const boxAround = (p: Point, km: number) => {
+  const dLat = km / 111;
+  const dLon = dLat / Math.max(0.1, Math.cos((p.lat * Math.PI) / 180));
+  return [p.lon - dLon, p.lat + dLat, p.lon + dLon, p.lat - dLat].map((n) => n.toFixed(4)).join(",");
+};
+
+async function orElse<T>(first: Promise<T>, backup: () => Promise<T>): Promise<T> {
+  try {
+    return await first;
+  } catch (e) {
+    if (e instanceof PhotonDown) return backup();
+    throw e;
+  }
 }
 
 /** Ejaan Indonesia yang berbeda dari nama di peta. */
@@ -65,23 +154,32 @@ const CITY_ALIAS: Record<string, string> = {
   lisbon: "Lisbon", kopenhagen: "Copenhagen", singapura: "Singapore", singapur: "Singapore", yerusalem: "Jerusalem",
 };
 
-export async function searchCity(q: string, signal?: AbortSignal) {
+/** null: saran sambil mengetik sedang tidak tersedia, pengguna perlu menekan Cari (submitCity). */
+export async function searchCity(q: string, signal?: AbortSignal): Promise<Place[] | null> {
   const params = new URLSearchParams({ q: CITY_ALIAS[q.toLowerCase()] ?? q, limit: "8" });
   for (const l of ["city", "district", "state", "county"]) params.append("layer", l);
-  const found = await photon("/api/", params, signal);
-  // Negara yang dikenal aplikasi didahulukan, urutan lain tetap dari Photon.
+  return orElse<Place[] | null>(photon("/api/", params, signal).then(knownFirst), async () => null);
+}
+
+export async function submitCity(q: string) {
+  return knownFirst(await nominatim("/search", { q: CITY_ALIAS[q.toLowerCase()] ?? q, limit: "8", featureType: "settlement" }));
+}
+
+/** Negara yang dikenal aplikasi didahulukan, urutan lain tetap dari layanan peta. */
+function knownFirst(found: Place[]) {
   return found.sort((a, b) => Number(!getCountry(a.cc)) - Number(!getCountry(b.cc))).slice(0, 6);
 }
 
 export async function searchPlace(q: string, near: Point, signal?: AbortSignal) {
   const params = new URLSearchParams({ q, limit: "12", lat: `${near.lat}`, lon: `${near.lon}`, zoom: "14" });
-  const found = await photon("/api/", params, signal);
+  const found = await orElse(photon("/api/", params, signal), () => nominatim("/search", { q, limit: "12", viewbox: boxAround(near, 50) }));
   const close = found.filter((p) => distance(near, p) < 300_000);
   return (close.length ? close : found).slice(0, 8);
 }
 
 export async function reverse(p: Point): Promise<Place | undefined> {
-  const [hit] = await photon("/reverse", new URLSearchParams({ lat: `${p.lat}`, lon: `${p.lon}`, limit: "1" }));
+  const at = { lat: `${p.lat}`, lon: `${p.lon}` };
+  const [hit] = await orElse(photon("/reverse", new URLSearchParams({ ...at, limit: "1" })), () => nominatim("/reverse", { ...at, zoom: "10" }));
   return hit;
 }
 
@@ -112,9 +210,17 @@ export async function nearby(id: CategoryId, near: Point): Promise<Place[]> {
   } else {
     params.set("radius", "3");
   }
-  const found = await photon(c.q ? "/api/" : "/reverse", params);
+  const found = await orElse(photon(c.q ? "/api/" : "/reverse", params), async () => {
+    const q = c.q ?? `[${c.tags[0].replace(":", "=")}]`;
+    const within = (km: number) => nominatim("/search", { q, limit: "40", bounded: "1", viewbox: boxAround(near, km) });
+    // Hasil Nominatim tidak urut jarak, jadi mulai dari kotak kecil supaya yang terdekat tidak terlewat.
+    const close = await within(1);
+    return close.length >= 3 ? close : within(6);
+  });
   return found
     .map((p) => (p.name === "Tanpa nama" || (id === "toilet" && !p.local) ? { ...p, name: id === "toilet" ? "Toilet umum" : c.label } : p))
+    // Sebagian toilet umum hanya bernomor.
+    .map((p) => (id === "toilet" && /^\d+$/.test(p.name) ? { ...p, name: `Toilet umum ${p.name}`, local: undefined } : p))
     .filter((p) => distance(near, p) < 30_000)
     .sort((a, b) => distance(near, a) - distance(near, b))
     // Satu stasiun besar sering tercatat berkali-kali, sekali per operator.

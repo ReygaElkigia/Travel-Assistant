@@ -37,11 +37,14 @@ Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas
 | --- | --- | --- |
 | OpenFreeMap | Peta | Area peta yang dilihat |
 | Photon (komoot) | Pencarian tempat | Kata pencarian dan posisi |
+| Nominatim (OpenStreetMap) | Cadangan pencarian tempat saat Photon mati | Kata pencarian dan posisi |
 | FOSSGIS OSRM | Rute | Titik awal dan tujuan |
 | Open-Meteo | Cuaca dan zona waktu | Koordinat tujuan |
 | ExchangeRate-API | Kurs | Kode mata uang |
 | MyMemory | Terjemahan mode gratis | Teks yang diterjemahkan |
 | Claude API | Fitur AI | Foto, teks, dan nama kota |
+
+Photon adalah server demo tanpa jaminan ketersediaan. Nominatim punya [aturan pemakaian](https://operations.osmfoundation.org/policies/nominatim/) yang wajib diikuti: paling banyak 1 permintaan per detik untuk seluruh pengguna situs, tanpa saran sambil mengetik, hasil disimpan sementara, dan sumber OpenStreetMap dicantumkan. Kalau pengguna situs sudah banyak, ganti keduanya dengan layanan berbayar atau server sendiri.
 
 ## Menambah negara
 
