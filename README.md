@@ -1,0 +1,48 @@
+# Tuntun
+
+Pemandu perjalanan di browser untuk orang Indonesia yang bepergian ke negara dengan bahasa dan budaya berbeda.
+
+| Halaman | Fungsi |
+| --- | --- |
+| Beranda | Jam, cuaca, sapaan, kurs ke rupiah, dan nomor darurat di tujuan |
+| Kamera | Foto papan, menu, atau label. Terjemahan muncul di atas tulisannya |
+| Rute | Cari tempat dan fasilitas sekitar, rute jalan kaki, sepeda, mobil, panduan suara per belokan, dan kartu alamat untuk sopir |
+| Bicara | Terjemahan dua arah dengan suara, dan 12 frasa siap pakai |
+| Budaya | Etika, tip, makanan halal, transportasi, dan tempat ibadah |
+| Tanya | Chat dengan pemandu AI |
+
+## Menjalankan
+
+```bash
+npm install
+npm run dev
+```
+
+Kamera, mikrofon, dan lokasi hanya aktif di `localhost` atau alamat https. Server `npm run dev` ditujukan untuk komputer ini saja, jadi untuk mencoba di ponsel, pasang situsnya di hosting yang memberi alamat https.
+
+## Mengaktifkan AI
+
+Tanpa akses Claude, foto dibaca di perangkat (Tesseract) dan diterjemahkan oleh MyMemory yang gratis, dan halaman Tanya tidak aktif. Dengan akses Claude, pembacaan foto, terjemahan, panduan negara lain, dan chat memakai model `claude-opus-5-6`.
+
+- Di komputer sendiri: `ant auth login   # atau isi ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`, lalu isi `TUNTUN_AI=on` di `.env.local`.
+- Di server: isi `ANTHROPIC_API_KEY` di pengaturan rahasia layanan hosting.
+
+Pemakaian AI berbayar. Pasang batas belanja di Claude Console sebelum situs dibuka untuk umum, karena pembatas laju di aplikasi hanya menghitung per proses server.
+
+## Layanan luar
+
+Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas besar, pakai layanan berbayar atau server sendiri.
+
+| Layanan | Untuk | Data yang dikirim |
+| --- | --- | --- |
+| OpenFreeMap | Peta | Area peta yang dilihat |
+| Photon (komoot) | Pencarian tempat | Kata pencarian dan posisi |
+| FOSSGIS OSRM | Rute | Titik awal dan tujuan |
+| Open-Meteo | Cuaca dan zona waktu | Koordinat tujuan |
+| ExchangeRate-API | Kurs | Kode mata uang |
+| MyMemory | Terjemahan mode gratis | Teks yang diterjemahkan |
+| Claude API | Fitur AI | Foto, teks, dan nama kota |
+
+## Menambah negara
+
+Panduan budaya dan nomor darurat ada di `lib/countries.ts`, frasa di `lib/phrases.ts`. Periksa nomor darurat ke sumber resmi sebelum menambahkannya.
