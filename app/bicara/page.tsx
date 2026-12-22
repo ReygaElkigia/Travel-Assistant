@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowsOutIcon, MicrophoneIcon, SpeakerHighIcon, StopIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowsOutIcon, ChatsIcon, MicrophoneIcon, SpeakerHighIcon, StopIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import { LiveTalk } from "@/components/LiveTalk";
 import { useTrip } from "@/components/trip";
 import { isRtl, langName } from "@/lib/countries";
 import { PHRASEBOOK, PHRASES } from "@/lib/phrases";
@@ -22,11 +23,14 @@ export default function BicaraPage() {
   const [error, setError] = useState("");
   const [ai, setAi] = useState<boolean | null>(null);
   const [big, setBig] = useState<Big | null>(null);
+  const [live, setLive] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const from = side === "saya" ? "id" : local;
   const to = side === "saya" ? local : "id";
 
   useEffect(() => void hasAi().then(setAi), []);
+
+  const add = (t: Omit<Turn, "id">) => setTurns((x) => [{ ...t, id: Date.now() }, ...x].slice(0, 30));
 
   const send = async (raw: string) => {
     const source = raw.trim();
@@ -35,7 +39,7 @@ export default function BicaraPage() {
     setError("");
     try {
       const t = await translate(source, from, to);
-      setTurns((x) => [{ ...t, id: Date.now(), source, from, to }, ...x].slice(0, 30));
+      add({ ...t, source, from, to });
       setText("");
       speak(t.text, to);
     } catch (e) {
@@ -53,6 +57,14 @@ export default function BicaraPage() {
     <div className="talk">
       <section className="talk-main">
         <h1>Bicara</h1>
+        {mic.supported && (
+          <div className="live-start">
+            <p>Orang setempat bicara, terjemahannya langsung muncul. Setelah itu giliran Anda menjawab.</p>
+            <button className="btn btn-sign btn-wide" onClick={() => setLive(true)}><ChatsIcon weight="fill" /> Percakapan langsung</button>
+            <p className="fine">Suara diolah layanan browser Anda, lalu teksnya diterjemahkan {ai ? "Claude" : "MyMemory"}. Jangan sebutkan data rahasia.</p>
+          </div>
+        )}
+        <h2>Satu kalimat saja</h2>
         <div className="sides" role="group" aria-label="Siapa yang bicara">
           <button aria-pressed={side === "saya"} onClick={() => setSide("saya")}>Saya<small>Indonesia</small></button>
           <button aria-pressed={side === "mereka"} onClick={() => setSide("mereka")}>Orang setempat<small>{langName(local)}</small></button>
@@ -92,7 +104,7 @@ export default function BicaraPage() {
             </li>
           ))}
         </ol>
-        {ai === false && <p className="fine">Mode gratis memakai MyMemory. Kalimat pendek dan sederhana memberi hasil terbaik.</p>}
+        {ai === false && <p className="fine">Mode gratis punya jatah harian sekitar 5.000 karakter. Kalimat pendek dan sederhana memberi hasil terbaik.</p>}
       </section>
 
       <section className="talk-book">
@@ -122,6 +134,8 @@ export default function BicaraPage() {
           </>
         )}
       </section>
+
+      {live && <LiveTalk local={local} onTurn={add} onClose={() => setLive(false)} />}
 
       <dialog ref={dialog} className="driver" aria-label="Tampilan besar" onClose={() => setBig(null)}>
         <button className="icon-btn" onClick={() => dialog.current?.close()} aria-label="Tutup"><XIcon weight="bold" /></button>

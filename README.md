@@ -41,7 +41,8 @@ Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas
 | FOSSGIS OSRM | Rute | Titik awal dan tujuan |
 | Open-Meteo | Cuaca dan zona waktu | Koordinat tujuan |
 | ExchangeRate-API | Kurs | Kode mata uang |
-| MyMemory | Terjemahan mode gratis | Teks yang diterjemahkan |
+| MyMemory | Terjemahan mode gratis, 5.000 karakter per hari per alamat IP | Teks yang diterjemahkan |
+| Pengenal suara browser | Mikrofon di halaman Bicara | Suara, ke pembuat browser (misalnya Google atau Apple) |
 | Claude API | Fitur AI | Foto, teks, dan nama kota |
 
 Photon adalah server demo tanpa jaminan ketersediaan. Nominatim punya [aturan pemakaian](https://operations.osmfoundation.org/policies/nominatim/) yang wajib diikuti: paling banyak 1 permintaan per detik untuk seluruh pengguna situs, tanpa saran sambil mengetik, hasil disimpan sementara, dan sumber OpenStreetMap dicantumkan. Kalau pengguna situs sudah banyak, ganti keduanya dengan layanan berbayar atau server sendiri.

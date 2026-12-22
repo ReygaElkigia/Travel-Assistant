@@ -122,15 +122,35 @@ export async function readSign(
   }
 }
 
-export function speak(text: string, lang: string): boolean {
-  if (!("speechSynthesis" in window)) return false;
+function utterance(text: string, lang: string) {
   const code = LANGS[lang]?.speech ?? lang;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = code;
   u.rate = 0.9;
-  const voice = speechSynthesis.getVoices().find((v) => v.lang.replace("_", "-").startsWith(code.split("-")[0]));
+  const voices = speechSynthesis.getVoices();
+  const is = (v: SpeechSynthesisVoice) => v.lang.replace("_", "-");
+  const voice = voices.find((v) => is(v) === code) ?? voices.find((v) => is(v).startsWith(code.split("-")[0]));
   if (voice) u.voice = voice;
+  return { u, missing: voices.length > 0 && !voice };
+}
+
+export function speak(text: string, lang: string): boolean {
+  if (!("speechSynthesis" in window)) return false;
   speechSynthesis.cancel();
-  speechSynthesis.speak(u);
+  speechSynthesis.speak(utterance(text, lang).u);
   return true;
+}
+
+/** Selesai setelah kalimat habis dibacakan. false kalau perangkat tidak punya suara bahasa itu. */
+export function sayAloud(text: string, lang: string): Promise<boolean> {
+  if (!("speechSynthesis" in window)) return Promise.resolve(false);
+  const { u, missing } = utterance(text, lang);
+  if (missing) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    // Sebagian browser tidak pernah mengirim "end", jadi ada batas waktu.
+    const t = setTimeout(() => resolve(true), Math.min(25_000, 3000 + text.length * 220));
+    u.onend = u.onerror = () => { clearTimeout(t); resolve(true); };
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  });
 }
