@@ -22,7 +22,9 @@ Kamera, mikrofon, dan lokasi hanya aktif di `localhost` atau alamat https. Serve
 
 ## Mengaktifkan AI
 
-Tanpa akses Claude, foto dibaca di perangkat (Tesseract) dan diterjemahkan oleh MyMemory yang gratis, dan halaman Tanya tidak aktif. Dengan akses Claude, pembacaan foto, terjemahan, panduan negara lain, dan chat memakai model `claude-opus-5-6`.
+Tanpa akses Claude, foto dibaca di perangkat dan diterjemahkan oleh MyMemory yang gratis, dan halaman Tanya tidak aktif. Dengan akses Claude, pembacaan foto, terjemahan, panduan negara lain, dan chat memakai model `claude-opus-5-6`.
+
+Pembaca di perangkat memakai PaddleOCR (`lib/reader.worker.ts`). Modelnya diunduh dari Hugging Face saat foto pertama, 13 sampai 31 MB tergantung aksara, lalu disimpan di browser. Bahasa Vietnam, Khmer, Lao, Burma, Sinhala, dan Georgia dibaca Tesseract, yang juga jadi cadangan kalau PaddleOCR gagal jalan. Versi `ppu-paddle-ocr` dikunci karena ambang deteksinya diubah dari dalam; uji ulang dengan foto papan sungguhan sebelum menaikkannya.
 
 - Di komputer sendiri: `ant auth login   # atau isi ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`, lalu isi `TUNTUN_AI=on` di `.env.local`.
 - Di server: isi `ANTHROPIC_API_KEY` di pengaturan rahasia layanan hosting.
@@ -41,6 +43,7 @@ Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas
 | FOSSGIS OSRM | Rute | Titik awal dan tujuan |
 | Open-Meteo | Cuaca dan zona waktu | Koordinat tujuan |
 | ExchangeRate-API | Kurs | Kode mata uang |
+| Hugging Face, jsDelivr | Unduhan model dan mesin pembaca foto, sekali per perangkat | Tidak ada isi foto |
 | MyMemory | Terjemahan mode gratis, 5.000 karakter per hari per alamat IP | Teks yang diterjemahkan |
 | Pengenal suara browser | Mikrofon di halaman Bicara | Suara, ke pembuat browser (misalnya Google atau Apple) |
 | Claude API | Fitur AI | Foto, teks, dan nama kota |

@@ -17,7 +17,7 @@ export type Point = { lat: number; lon: number };
 export type Box = { x: number; y: number; w: number; h: number };
 
 /** unclear: ada tulisan di sini, tetapi pembaca tidak yakin isinya. */
-export type SignBlock = { original: string; translation: string; box: Box; unclear?: boolean };
+export type SignBlock = { original: string; translation: string; box: Box; unclear?: boolean; untranslated?: boolean };
 
 export type SignResult = {
   blocks: SignBlock[];

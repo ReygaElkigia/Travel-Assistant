@@ -4,7 +4,8 @@ import { ArrowCounterClockwiseIcon, CameraIcon, ImageIcon, SpeakerHighIcon, Warn
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTrip } from "@/components/trip";
 import { isRtl, LANGS, langName } from "@/lib/countries";
-import { hasAi, readSign, speak, toPhoto, type Photo } from "@/lib/translate";
+import { MODELS, modelFor } from "@/lib/reader-models";
+import { hasAi, readSign, speak, toPhoto, type Crop, type Photo } from "@/lib/translate";
 import type { SignBlock, SignResult } from "@/lib/types";
 
 type CameraState = "mati" | "meminta" | "nyala";
@@ -14,8 +15,12 @@ export default function KameraPage() {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const job = useRef(0);
+  const camJob = useRef(0);
   const [cam, setCam] = useState<CameraState>("mati");
-  const [from, setFrom] = useState(lang === "id" ? "en" : lang);
+  // Bahasa papan mengikuti tujuan, sampai pengguna memilih sendiri untuk tujuan itu.
+  const auto = lang === "id" ? "en" : lang;
+  const [picked, setPicked] = useState({ auto, lang: auto });
+  const from = picked.auto === auto ? picked.lang : auto;
   const [to, setTo] = useState("id");
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [result, setResult] = useState<SignResult | null>(null);
@@ -24,8 +29,16 @@ export default function KameraPage() {
   const [ai, setAi] = useState<boolean | null>(null);
   const [active, setActive] = useState<number | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
+  const [shotWidth, setShotWidth] = useState(390);
+  const shot = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const o = new ResizeObserver(() => setShotWidth(el.clientWidth));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
 
   const stop = useCallback(() => {
+    camJob.current++;
     stream.current?.getTracks().forEach((t) => t.stop());
     stream.current = null;
     setCam("mati");
@@ -37,17 +50,24 @@ export default function KameraPage() {
       setError("Kamera langsung butuh alamat https. Anda tetap bisa mengambil foto lewat tombol Pilih foto.");
       return;
     }
+    stop();
+    const id = camJob.current;
     setCam("meminta");
     try {
       const s = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
       });
+      const v = video.current;
+      if (id !== camJob.current || !v) return s.getTracks().forEach((t) => t.stop());
       stream.current = s;
-      if (!video.current) return s.getTracks().forEach((t) => t.stop());
-      video.current.srcObject = s;
-      await video.current.play();
-      setCam("nyala");
+      // Panggilan telepon atau aplikasi lain bisa mengambil kamera di tengah jalan.
+      s.getVideoTracks()[0].onended = () => { if (stream.current === s) stop(); };
+      v.srcObject = s;
+      // Sebagian browser menolak play() walau video tetap jalan lewat autoPlay.
+      await v.play().catch(() => {});
+      if (id === camJob.current) setCam("nyala");
     } catch (e) {
+      if (id !== camJob.current) return;
       setCam("mati");
       setError(
         (e as Error).name === "NotAllowedError"
@@ -55,7 +75,7 @@ export default function KameraPage() {
           : "Kamera tidak ditemukan atau sedang dipakai aplikasi lain. Anda bisa memilih foto.",
       );
     }
-  }, []);
+  }, [stop]);
 
   useEffect(() => {
     void hasAi().then(setAi);
@@ -69,7 +89,25 @@ export default function KameraPage() {
     };
   }, [start, stop]);
 
-  const read = async (p: Photo, source = from) => {
+  // Ponsel mematikan kamera saat aplikasi ditinggal. Nyalakan lagi begitu pengguna kembali.
+  const live = useRef(false);
+  useEffect(() => {
+    const onChange = () => {
+      if (document.hidden) {
+        live.current = stream.current !== null;
+        stop();
+      } else if (live.current) {
+        live.current = false;
+        void start();
+      }
+    };
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  }, [start, stop]);
+
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
+
+  const read = async (p: Photo, source = from, target = to) => {
     const id = ++job.current;
     setPhoto(p);
     setResult(null);
@@ -78,7 +116,7 @@ export default function KameraPage() {
     setShowOriginal(false);
     setProgress("Menyiapkan foto");
     try {
-      const r = await readSign(p, source, to, dest ? `${dest.name}, ${country?.name ?? dest.cc}` : undefined, (l) => id === job.current && setProgress(l));
+      const r = await readSign(p, source, target, dest ? `${dest.name}, ${country?.name ?? dest.cc}` : undefined, (l) => id === job.current && setProgress(l));
       if (id === job.current) setResult(r);
     } catch (e) {
       if (id === job.current) setError((e as Error).message);
@@ -87,19 +125,23 @@ export default function KameraPage() {
     }
   };
 
-  const shoot = () => {
+  const shoot = async () => {
     const v = video.current!;
-    const p = toPhoto(v, v.videoWidth, v.videoHeight);
-    stop();
-    void read(p);
+    if (!v.videoWidth) return setError("Kamera belum siap. Tunggu gambarnya muncul, lalu coba lagi.");
+    try {
+      const p = await toPhoto(v, visiblePart(v), ai === true);
+      stop();
+      void read(p);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   const pick = async (file?: File) => {
     if (!file) return;
     try {
-      const bmp = await createImageBitmap(file);
-      const p = toPhoto(bmp, bmp.width, bmp.height);
-      bmp.close();
+      const img = await openImage(file);
+      const p = await toPhoto(img, { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight }, ai === true);
       stop();
       void read(p);
     } catch {
@@ -116,6 +158,12 @@ export default function KameraPage() {
     void start();
   };
 
+  const show = (i: number) => {
+    setActive(i);
+    document.getElementById(`baris-${i}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
+  const model = modelFor(from);
   const fileInput = (
     <input type="file" accept="image/*" className="sr" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
   );
@@ -124,23 +172,27 @@ export default function KameraPage() {
     <div className="cam">
       <div className="cam-stage">
         <h1 className="sr">Terjemahkan tulisan lewat kamera</h1>
-        <video ref={video} playsInline muted hidden={cam !== "nyala" || !!photo} aria-label="Tampilan kamera" />
+        <video ref={video} autoPlay playsInline muted data-on={(cam === "nyala" && !photo) || undefined} aria-hidden={cam !== "nyala" || !!photo} aria-label="Tampilan kamera" />
         {cam === "nyala" && !photo && <div className="cam-frame" aria-hidden />}
         {cam !== "nyala" && !photo && (
           <div className="cam-off">
             <CameraIcon weight="fill" aria-hidden />
-            <p>Arahkan kamera ke papan, menu, atau label. Terjemahannya muncul langsung di atas tulisan.</p>
+            <p>Arahkan kamera ke papan, menu, atau label. Terjemahannya muncul di atas tulisan setelah foto diambil.</p>
             <button className="btn btn-sign" onClick={start} disabled={cam === "meminta"}>
               {cam === "meminta" ? "Menunggu izin kamera" : "Nyalakan kamera"}
             </button>
           </div>
         )}
         {photo && (
-          <div className="shot" style={{ aspectRatio: `${photo.width} / ${photo.height}`, "--r": photo.width / photo.height } as React.CSSProperties}>
+          <div className="shot" ref={shot} style={{ aspectRatio: `${photo.width} / ${photo.height}`, "--r": photo.width / photo.height } as React.CSSProperties}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={photo.url} alt="Foto yang sedang diterjemahkan" />
-            {!showOriginal && result?.blocks.map((b, i) => (
-              <button key={i} className="label" data-on={active === i || undefined} data-unclear={b.unclear || undefined} style={labelStyle(b, photo)} onClick={() => setActive(i)} title={b.original}>
+            {!showOriginal && result?.blocks.map((b, i) => tooSmall(b, photo, shotWidth) ? (
+              <button key={i} className="cam-no" data-on={active === i || undefined} data-unclear={b.unclear || undefined} style={{ left: `${b.box.x * 100}%`, top: `${(b.box.y + b.box.h / 2) * 100}%` }} onClick={() => show(i)} aria-label={`${i + 1}. ${b.translation}`}>
+                {i + 1}
+              </button>
+            ) : (
+              <button key={i} className="label" data-on={active === i || undefined} data-unclear={b.unclear || undefined} style={labelStyle(b, photo)} onClick={() => show(i)} title={b.original}>
                 {b.translation}
               </button>
             ))}
@@ -153,13 +205,13 @@ export default function KameraPage() {
         <div className="langs">
           <label className="field">
             <span>Tulisan dalam bahasa</span>
-            <select value={from} onChange={(e) => { setFrom(e.target.value); if (photo && !ai) void read(photo, e.target.value); }} disabled={ai === true}>
+            <select value={from} onChange={(e) => { setPicked({ auto, lang: e.target.value }); if (photo && !ai) void read(photo, e.target.value); }} disabled={ai === true}>
               {ai ? <option value={from}>Dikenali otomatis</option> : Object.keys(LANGS).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
             </select>
           </label>
           <label className="field">
             <span>Terjemahkan ke</span>
-            <select value={to} onChange={(e) => setTo(e.target.value)} disabled={!!progress}>
+            <select value={to} onChange={(e) => { setTo(e.target.value); if (photo) void read(photo, from, e.target.value); }} disabled={!!progress}>
               {Object.keys(LANGS).map((l) => <option key={l} value={l}>{langName(l)}</option>)}
             </select>
           </label>
@@ -197,14 +249,22 @@ export default function KameraPage() {
         {result?.blocks.some((b) => b.unclear) && (
           <p className="notice notice-warn"><WarningIcon weight="fill" aria-hidden /> Ada tulisan yang tidak terbaca jelas. Foto lebih dekat, atau tanyakan artinya sebelum lanjut.</p>
         )}
-        {result?.warning && <p className="notice notice-warn"><WarningIcon weight="fill" aria-hidden /> {result.warning}</p>}
+        {result?.warning && (
+          <div className="notice notice-warn">
+            <WarningIcon weight="fill" aria-hidden />
+            <div>
+              <p>{result.warning}</p>
+              {photo && result.blocks.some((b) => b.untranslated) && <button className="btn" onClick={() => read(photo)}>Coba lagi</button>}
+            </div>
+          </div>
+        )}
         {result?.summary && <p className="summary">{result.summary}</p>}
         {result && result.blocks.length > 0 && (
           <ol className="lines">
             {result.blocks.map((b, i) => (
-              <li key={i} data-on={active === i || undefined}>
+              <li key={i} id={`baris-${i}`} data-on={active === i || undefined}>
                 <button className="line" onClick={() => { setActive(i); setShowOriginal(false); }}>
-                  <strong>{b.unclear ? "Tidak terbaca jelas" : b.translation}</strong>
+                  <strong><b className="line-no">{i + 1}</b> {b.unclear ? "Tidak terbaca jelas" : b.untranslated ? "Belum diterjemahkan" : b.translation}</strong>
                   <span lang={ai ? undefined : from} dir={isRtl(from) ? "rtl" : undefined}>{b.unclear ? `${b.original} (mungkin salah baca)` : b.original}</span>
                 </button>
                 <button className="icon-btn" onClick={() => speak(b.original, from)} aria-label={`Dengarkan ${b.original}`}><SpeakerHighIcon weight="fill" /></button>
@@ -213,7 +273,7 @@ export default function KameraPage() {
           </ol>
         )}
         {ai === false && (
-          <p className="fine">Mode gratis: cocok untuk papan dan menu yang jelas. Foto dibaca di perangkat Anda, dan teksnya dikirim ke MyMemory untuk diterjemahkan. Jangan andalkan untuk alergi atau obat.</p>
+          <p className="fine">Mode gratis: cocok untuk papan dan menu yang jelas. Foto dibaca di perangkat Anda, dan teksnya dikirim ke MyMemory untuk diterjemahkan. Jangan andalkan untuk alergi atau obat.{model && ` Foto pertama mengunduh pembaca tulisan sekitar ${MODELS[model].mb} MB, jadi lebih baik lewat Wi-Fi.`}</p>
         )}
         {ai && <p className="fine">Foto dikirim ke Claude untuk dibaca. Untuk alergi dan obat, tetap pastikan ke petugas.</p>}
       </div>
@@ -221,16 +281,49 @@ export default function KameraPage() {
   );
 }
 
-/** Ukuran huruf dipilih agar terjemahan muat di kotak tulisan aslinya. */
-function labelStyle(b: SignBlock, p: Photo): React.CSSProperties {
+/** Bagian video yang tampak di layar, supaya foto sama persis dengan yang dibidik. */
+function visiblePart(v: HTMLVideoElement): Crop {
+  const { videoWidth: vw, videoHeight: vh, clientWidth: cw, clientHeight: ch } = v;
+  const k = Math.max(cw / vw, ch / vh);
+  const w = Math.min(vw, cw / k);
+  const h = Math.min(vh, ch / k);
+  return { x: (vw - w) / 2, y: (vh - h) / 2, w, h };
+}
+
+function openImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((ok, no) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => ok(img);
+    img.onerror = no;
+    img.src = url;
+    void img.decode?.().catch(() => {}).finally(() => setTimeout(() => URL.revokeObjectURL(url), 10_000));
+  });
+}
+
+/** Ukuran huruf, dalam persen lebar foto, agar terjemahan muat di kotak tulisan aslinya. */
+function fitSize(b: SignBlock, p: Photo) {
   const w = b.box.w * 100;
   const h = (b.box.h * 100 * p.height) / p.width;
-  const fit = Math.min(h * 0.8, Math.sqrt((w * h) / (b.translation.length * 0.62)));
+  return Math.min(h * 0.8, Math.sqrt((w * h) / (b.translation.length * 0.62)));
+}
+
+const maxWidth = (b: SignBlock) => Math.max(b.box.w * 100, Math.min(60, (1 - b.box.x) * 100));
+
+/** Label paling kecil berhuruf 11 px. Kalau tetap tidak muat, pakai nomor supaya label tidak bertumpuk. */
+function tooSmall(b: SignBlock, p: Photo, width: number) {
+  const rows = Math.ceil((b.translation.length * 6) / ((maxWidth(b) * width) / 100 - 6));
+  return rows * 12.3 > (b.box.h * p.height * width) / p.width + 3;
+}
+
+function labelStyle(b: SignBlock, p: Photo): React.CSSProperties {
+  const w = b.box.w * 100;
+  const fit = fitSize(b, p);
   return {
     left: `${b.box.x * 100}%`,
     top: `${b.box.y * 100}%`,
     minWidth: `${w}%`,
-    maxWidth: `${Math.max(w, Math.min(60, (1 - b.box.x) * 100))}%`,
+    maxWidth: `${maxWidth(b)}%`,
     minHeight: `${b.box.h * 100}%`,
     fontSize: `max(11px, ${fit.toFixed(2)}cqw)`,
   };

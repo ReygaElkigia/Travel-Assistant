@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const config: NextConfig = {
+  // Pembaca tulisan hanya memakai WASM. Paket WebGPU dua kali lebih besar dan belum merata di ponsel.
+  turbopack: { resolveAlias: { "onnxruntime-web": "onnxruntime-web/wasm" } },
   async headers() {
     return [
       {
