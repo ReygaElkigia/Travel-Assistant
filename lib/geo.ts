@@ -185,11 +185,11 @@ export async function reverse(p: Point): Promise<Place | undefined> {
 
 export type CategoryId = "toilet" | "stasiun" | "masjid" | "halal" | "makan" | "minimarket" | "atm" | "apotek" | "rs" | "wisata";
 
-export const CATEGORIES: { id: CategoryId; label: string; tags: string[]; q?: string }[] = [
+export const CATEGORIES: { id: CategoryId; label: string; tags: string[]; q?: string[] }[] = [
   { id: "toilet", label: "Toilet", tags: ["amenity:toilets"] },
   { id: "stasiun", label: "Stasiun", tags: ["railway:station", "railway:subway_entrance"] },
-  { id: "masjid", label: "Masjid", tags: ["amenity:place_of_worship"], q: "mosque" },
-  { id: "halal", label: "Makanan halal", tags: ["amenity:restaurant", "amenity:fast_food"], q: "halal" },
+  { id: "masjid", label: "Masjid", tags: ["amenity:place_of_worship"], q: ["mosque", "masjid"] },
+  { id: "halal", label: "Makanan halal", tags: ["amenity:restaurant", "amenity:fast_food"], q: ["halal"] },
   { id: "makan", label: "Tempat makan", tags: ["amenity:restaurant", "amenity:cafe"] },
   { id: "minimarket", label: "Minimarket", tags: ["shop:convenience"] },
   { id: "atm", label: "ATM", tags: ["amenity:atm"] },
@@ -204,14 +204,14 @@ export async function nearby(id: CategoryId, near: Point): Promise<Place[]> {
   const c = CATEGORIES.find((x) => x.id === id)!;
   const params = new URLSearchParams({ lat: `${near.lat}`, lon: `${near.lon}`, limit: "25" });
   for (const t of c.tags) params.append("osm_tag", t);
-  if (c.q) {
-    params.set("q", c.q);
-    params.set("zoom", "13");
-  } else {
-    params.set("radius", "3");
-  }
-  const found = await orElse(photon(c.q ? "/api/" : "/reverse", params), async () => {
-    const q = c.q ?? `[${c.tags[0].replace(":", "=")}]`;
+  // Pencarian kata tanpa batas area mendahulukan nama yang mirip di negara lain.
+  if (c.q) params.set("bbox", [near.lon - 0.08, near.lat - 0.065, near.lon + 0.08, near.lat + 0.065].map((n) => n.toFixed(4)).join());
+  else params.set("radius", "3");
+  const search = c.q
+    ? Promise.all(c.q.map((q) => photon("/api/", new URLSearchParams([...params, ["q", q]])))).then((all) => all.flat())
+    : photon("/reverse", params);
+  const found = await orElse(search, async () => {
+    const q = c.q?.[0] ?? `[${c.tags[0].replace(":", "=")}]`;
     const within = (km: number) => nominatim("/search", { q, limit: "40", bounded: "1", viewbox: boxAround(near, km) });
     // Hasil Nominatim tidak urut jarak, jadi mulai dari kotak kecil supaya yang terdekat tidak terlewat.
     const close = await within(1);
@@ -223,6 +223,7 @@ export async function nearby(id: CategoryId, near: Point): Promise<Place[]> {
     .map((p) => (id === "toilet" && /^\d+$/.test(p.name) ? { ...p, name: `Toilet umum ${p.name}`, local: undefined } : p))
     .filter((p) => distance(near, p) < 30_000)
     .sort((a, b) => distance(near, a) - distance(near, b))
+    .filter((p, i, all) => all.findIndex((o) => o.id === p.id) === i)
     // Satu stasiun besar sering tercatat berkali-kali, sekali per operator.
     .filter((p, i, all) => id !== "stasiun" || all.findIndex((o) => plain(o.name) === plain(p.name) && distance(o, p) < 500) === i)
     .slice(0, 10);

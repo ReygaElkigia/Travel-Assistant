@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OriginNote } from "@/components/OriginNote";
 import { useTrip } from "@/components/trip";
 import { WalkMap, type Avatar } from "@/components/WalkMap";
-import { around, KINDS, kindOf, type AroundId, type Spot } from "@/lib/around";
+import { around, askAgain, KINDS, kindOf, type Around, type AroundId, type Spot } from "@/lib/around";
 import { distance, fmtDist, fmtDur, getRoute, type Route, type Step } from "@/lib/geo";
 import { speak } from "@/lib/translate";
 import type { Point } from "@/lib/types";
@@ -51,7 +51,7 @@ export function AroundView() {
   const [area, setArea] = useState<Point>(origin);
   const [browsing, setBrowsing] = useState(false);
   const [panned, setPanned] = useState<Point | null>(null);
-  const [found, setFound] = useState<Spot[]>([]);
+  const [found, setFound] = useState<Around>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -113,6 +113,10 @@ export function AroundView() {
     if (me && nearDest && !browsing && !selected && distance(me, area) > 250) setArea(me);
   }, [me, nearDest, browsing, selected, area]);
 
+  const again = () => {
+    askAgain();
+    setRetry(retry + 1);
+  };
   const wanted = on.join();
   useEffect(() => {
     if (!wanted) return setLoading(false);
@@ -130,10 +134,13 @@ export function AroundView() {
     const base = browsing ? area : origin;
     return KINDS.filter((k) => on.includes(k.id)).map((k) => ({
       kind: k,
-      list: found.filter((s) => s.cat === k.id).map((s) => ({ s, d: distance(base, s) })).sort((a, b) => a.d - b.d).slice(0, PINS),
+      reach: found[k.id]?.reach,
+      list: (found[k.id]?.list ?? []).map((s) => ({ s, d: distance(base, s) })).sort((a, b) => a.d - b.d).slice(0, PINS),
     }));
   }, [found, on, origin, area, browsing]);
   const spots = useMemo(() => groups.flatMap((g) => g.list.map((x) => x.s)), [groups]);
+  /** Rincian bisa menyusul setelah tempatnya dipilih. */
+  const detail = selected && (spots.find((s) => s.id === selected.id && s.cat === selected.cat) ?? selected);
   const nearest = useMemo(() => new Map(groups.flatMap((g) => (g.list[0] ? [[g.list[0].s.id, fmtDist(g.list[0].d)] as const] : []))), [groups]);
 
   useEffect(() => {
@@ -295,7 +302,7 @@ export function AroundView() {
             })}
           </div>
         )}
-        {farPan && <button className="btn btn-ink around-here" onClick={() => { setFound([]); setArea(panned); setBrowsing(true); }}>Cari di area ini</button>}
+        {farPan && <button className="btn btn-ink around-here" onClick={() => { setFound({}); setArea(panned); setBrowsing(true); }}>Cari di area ini</button>}
       </div>
 
       <div className="around-panel">
@@ -311,12 +318,12 @@ export function AroundView() {
             <header className="spot-head">
               <span className="spot-icon" data-cat={selected.cat}>{icon(selected)}</span>
               <span>
-                <h2>{selected.name}</h2>
-                {selected.local && <p lang={lang}>{selected.local}</p>}
+                <h2>{detail!.name}</h2>
+                {detail!.local && <p lang={lang}>{detail!.local}</p>}
                 {selected.name !== kindOf(selected.cat).one && <p className="muted">{kindOf(selected.cat).label}</p>}
               </span>
             </header>
-            {selected.facts.length > 0 && <ul className="facts">{selected.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
+            {detail!.facts.length > 0 && <ul className="facts">{detail!.facts.map((f) => <li key={f}>{f}</li>)}</ul>}
             {route ? <p className="eta"><strong>{fmtDur(route.duration)}</strong> jalan kaki, {fmtDist(route.distance)}</p> : !routeError && <p className="progress" aria-live="polite">Menghitung rute…</p>}
             {routeError && <p className="notice notice-bad" role="alert">{routeError}</p>}
             <div className="actions">
@@ -329,12 +336,12 @@ export function AroundView() {
         ) : (
           <>
             {browsing ? (
-              <p className="origin">Dihitung dari area yang Anda pilih di peta. <button className="link" onClick={() => { setBrowsing(false); setPanned(null); setFound([]); setArea({ ...origin }); }}>Kembali ke {nearDest ? "posisi saya" : `pusat ${dest!.name}`}</button></p>
+              <p className="origin">Dihitung dari area yang Anda pilih di peta. <button className="link" onClick={() => { setBrowsing(false); setPanned(null); setFound({}); setArea({ ...origin }); }}>Kembali ke {nearDest ? "posisi saya" : `pusat ${dest!.name}`}</button></p>
             ) : <OriginNote />}
-            {loading && <p className="progress" aria-live="polite">Mencari tempat di sekitar…</p>}
-            {error && <div className="notice notice-bad" role="alert"><p>{error}</p><button className="btn" onClick={() => setRetry(retry + 1)}>Coba lagi</button></div>}
+            {loading && <p className="progress" aria-live="polite">{spots.length ? "Melengkapi rincian tempat…" : "Mencari tempat di sekitar…"}</p>}
+            {error && <div className="notice notice-bad" role="alert"><p>{error}</p><button className="btn" onClick={again}>Coba lagi</button></div>}
             {!on.length && <p className="notice">Pilih yang ingin dilihat di atas peta, misalnya Toilet atau Air minum.</p>}
-            {groups.map(({ kind, list }) => (list.length ? (
+            {groups.map(({ kind, list, reach }) => (list.length ? (
               <section key={kind.id} className="near">
                 <h2>{kind.label}</h2>
                 <ol className="rows">
@@ -349,7 +356,11 @@ export function AroundView() {
                   ))}
                 </ol>
               </section>
-            ) : !loading && !error && <p key={kind.id} className="muted">{kind.label}: tidak ada yang tercatat dalam {fmtDist(kind.far)}.</p>))}
+            ) : !loading && !error && reach !== undefined && (
+              <p key={kind.id} className="muted">
+                {reach ? `${kind.label}: tidak ada yang tercatat dalam ${fmtDist(reach)}.` : <>{kind.label}: server datanya sedang penuh. <button className="link" onClick={again}>Coba lagi</button></>}
+              </p>
+            )))}
           </>
         )}
         {!walk && <p className="fine">Data dari relawan OpenStreetMap, jadi bisa kurang lengkap atau sudah berubah. Jarak di daftar diukur lurus.</p>}

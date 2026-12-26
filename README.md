@@ -41,7 +41,7 @@ Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas
 | OpenFreeMap | Peta | Area peta yang dilihat |
 | Photon (komoot) | Pencarian tempat | Kata pencarian dan posisi |
 | Nominatim (OpenStreetMap) | Cadangan pencarian tempat saat Photon mati | Kata pencarian dan posisi |
-| Overpass (OpenStreetMap) | Daftar tempat di halaman Sekitar | Koordinat pusat pencarian |
+| Overpass (OpenStreetMap) | Rincian tempat di halaman Sekitar. Kalau server penuh, dipakai tempat dari data peta OpenFreeMap | Koordinat pusat pencarian |
 | FOSSGIS OSRM | Rute | Titik awal dan tujuan |
 | Open-Meteo | Cuaca dan zona waktu | Koordinat tujuan |
 | ExchangeRate-API | Kurs | Kode mata uang |
