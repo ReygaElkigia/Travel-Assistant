@@ -125,7 +125,7 @@ textarea { resize: vertical; display: block; }
 .where strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 34vw; }
 .where small { color: #c3c9c6; font-size: .8125rem; }
 .where-change { font-size: .875rem; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
-.nav { position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(6, 1fr); height: var(--tabs); padding-bottom: env(safe-area-inset-bottom); background: var(--ink); }
+.nav { position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: repeat(7, 1fr); height: var(--tabs); padding-bottom: env(safe-area-inset-bottom); background: var(--ink); }
 .nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: .75rem; font-weight: 600; line-height: 1; color: #d5dad7; text-decoration: none; }
 .nav svg { width: 24px; height: 24px; }
 .nav a[aria-current] { background: var(--sign); color: var(--ink); }
@@ -270,6 +270,54 @@ dialog::backdrop { background: rgb(20 23 26 / .6); }
 .driver-name { font-size: clamp(2.25rem, 11vw, 5rem); font-weight: 800; line-height: 1.2; }
 .driver-addr { font-size: 1.375rem; line-height: 1.45; }
 
+/* Sekitar */
+.around { --air: #0a68b4; --toilet: #14171a; --mushola: #14693c; --halal: #8a4b08; --makan: #a63d12; --minimarket: #7a2a7d; --atm: #3f5b16; --transport: #24408e; --duduk: #5d5348; --apotek: #0c6e6c; --klinik: #a81f14; --polisi: #26346b;
+  display: flex; flex-direction: column; height: calc(100dvh - var(--top) - var(--tabs)); }
+.around-map { position: relative; flex: 1; min-height: 220px; overflow: hidden; background: #dfe3e0; }
+.around-panel { display: grid; gap: 14px; align-content: start; flex: none; height: 38dvh; padding: 14px 20px 24px; overflow-y: auto; background: var(--ground); }
+.around[data-walk] .around-panel { height: auto; padding-bottom: 14px; }
+.around-kinds { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; gap: 8px; padding: 10px 60px 10px 10px; overflow-x: auto; scrollbar-width: none; }
+.around-kinds:focus-within { scrollbar-width: thin; }
+.kind { display: inline-flex; align-items: center; gap: 7px; flex: none; min-height: 44px; padding: 6px 13px 6px 10px; border: 1px solid #aeb5ae; border-radius: var(--r); background: var(--paper); font-weight: 650; white-space: nowrap; }
+.kind svg { color: var(--k); }
+.kind[aria-pressed="true"] { background: var(--k); border-color: var(--k); color: #fff; }
+.kind[aria-pressed="true"] svg { color: inherit; }
+.around-here { position: absolute; left: 50%; bottom: 14px; z-index: 3; transform: translateX(-50%); }
+.walk-follow { position: absolute; left: 50%; bottom: 14px; z-index: 3; transform: translateX(-50%); }
+.around .map { isolation: isolate; }
+.around .maplibregl-ctrl-top-right { top: 58px; z-index: 30000; }
+.around[data-walk] .maplibregl-ctrl-top-right { top: 84px; }
+.around .turn .icon-btn { width: 40px; }
+.around .turn .icon-btn + .icon-btn { margin-left: -10px; }
+
+[data-cat="air"] { --k: var(--air); } [data-cat="toilet"] { --k: var(--toilet); } [data-cat="mushola"] { --k: var(--mushola); } [data-cat="halal"] { --k: var(--halal); }
+[data-cat="makan"] { --k: var(--makan); } [data-cat="minimarket"] { --k: var(--minimarket); } [data-cat="atm"] { --k: var(--atm); } [data-cat="transport"] { --k: var(--transport); }
+[data-cat="duduk"] { --k: var(--duduk); } [data-cat="apotek"] { --k: var(--apotek); } [data-cat="klinik"] { --k: var(--klinik); } [data-cat="polisi"] { --k: var(--polisi); }
+
+/* Papan penanda bertiang yang berdiri di peta. */
+.post { display: grid; justify-items: center; padding: 0; border: 0; background: none; color: #fff; }
+.post-sign { display: flex; align-items: center; gap: 5px; padding: 4px; border: 2px solid #fff; border-radius: var(--r); background: var(--k); box-shadow: 0 2px 5px rgb(20 23 26 / .35); }
+.post-sign svg { width: 18px; height: 18px; }
+.post-sign b { padding-right: 4px; font-size: .9375rem; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.post i { width: 3px; height: 14px; background: var(--k); box-shadow: 0 0 0 1px #fff; }
+.post[data-near] .post-sign svg { width: 24px; height: 24px; }
+.post[data-near] i { height: 24px; }
+.post[data-on] .post-sign { background: var(--sign); border-color: var(--ink); color: var(--ink); }
+.post[data-on] .post-sign svg { width: 32px; height: 32px; }
+.post[data-on] i { height: 34px; background: var(--ink); }
+/* MapLibre mengatur opacity elemen luarnya sendiri. */
+.post[data-dim] > * { opacity: .7; }
+
+.spot-icon { display: grid; place-items: center; flex: none !important; width: 38px; height: 38px; border-radius: var(--r); background: var(--k); color: #fff; }
+.spot-icon svg { width: 24px; height: 24px; }
+.spot-head { display: flex; align-items: flex-start; gap: 12px; }
+.spot-head h2 { font-size: 1.375rem; overflow-wrap: anywhere; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.facts li { position: relative; padding-left: 14px; }
+.facts li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; background: var(--sign); outline: 1px solid var(--ink); }
+.near { display: grid; gap: 6px; }
+.walk-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+
 /* Bicara */
 .talk { display: grid; gap: 36px; padding: 22px 20px 36px; }
 .talk-main, .talk-book { display: grid; gap: 14px; align-content: start; min-width: 0; }
@@ -382,6 +430,11 @@ dialog::backdrop { background: rgb(20 23 26 / .6); }
   .chips-scroll { flex-wrap: wrap; margin: 0; padding: 0; }
   .turn { right: 60px; max-width: 520px; }
   .driver { margin: auto; width: min(760px, 90vw); height: min(600px, 86dvh); border-radius: 10px; padding: 24px 32px 32px; }
+
+  .around { display: grid; grid-template-columns: 400px minmax(0, 1fr); height: 100dvh; }
+  .around-map { grid-area: 1 / 2; }
+  .around-panel, .around[data-walk] .around-panel { grid-area: 1 / 1; height: 100dvh; padding: 28px 24px; }
+  .around-kinds { flex-wrap: wrap; }
 
   .talk { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 48px; padding: 36px; max-width: 1200px; }
   .culture { grid-template-columns: minmax(0, 1fr) 320px; gap: 32px 48px; padding: 36px; max-width: 1160px; }

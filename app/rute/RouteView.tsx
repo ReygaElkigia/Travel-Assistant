@@ -4,9 +4,11 @@ import {
   ArrowBendUpLeftIcon, ArrowBendUpRightIcon, ArrowLeftIcon, ArrowUDownLeftIcon, ArrowUpIcon, BicycleIcon, CarIcon, FlagCheckeredIcon,
   MagnifyingGlassIcon, NavigationArrowIcon, PersonSimpleWalkIcon, SpeakerHighIcon, TaxiIcon, TrainIcon, XIcon,
 } from "@phosphor-icons/react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MapView } from "@/components/MapView";
+import { OriginNote } from "@/components/OriginNote";
 import { useTrip } from "@/components/trip";
 import { isRtl } from "@/lib/countries";
 import { CATEGORIES, distance, fmtDist, fmtDur, getRoute, nearby, searchPlace, type CategoryId, type Mode, type Route, type Step } from "@/lib/geo";
@@ -172,7 +174,7 @@ export function RouteView() {
             {error && <p className="notice notice-bad" role="alert">{error}</p>}
             {status === "mencari" && <p className="progress" aria-live="polite">Mencari di sekitar {nearDest ? "Anda" : dest!.name}…</p>}
             {status === "kosong" && <p className="notice">Tidak ada hasil di sekitar sini. Coba kata lain, atau tulis nama tempatnya dalam bahasa Inggris.</p>}
-            {status === "diam" && !places.length && !error && <p className="muted">Cari nama tempat, atau ketuk salah satu kebutuhan di atas.</p>}
+            {status === "diam" && !places.length && !error && <p className="muted">Cari nama tempat, atau ketuk salah satu kebutuhan di atas. Sedang jalan kaki? <Link href="/sekitar">Lihat sekitar dalam peta 3D</Link>.</p>}
             <ol className="rows">
               {places.map((p, i) => (
                 <li key={p.id}>
@@ -233,19 +235,6 @@ export function RouteView() {
         )}
         <p className="fine">Data peta dari OpenStreetMap. Periksa kondisi jalan di lapangan, terutama malam hari.</p>
       </div>
-    </div>
-  );
-}
-
-function OriginNote() {
-  const { dest, me, nearDest, locate } = useTrip();
-  const [msg, setMsg] = useState("");
-  if (nearDest) return <p className="origin"><span className="origin-dot" /> Dari posisi Anda sekarang</p>;
-  return (
-    <div className="origin">
-      <span className="origin-dot origin-off" />
-      <span>{msg || (me ? `Dari pusat ${dest!.name}, karena Anda belum berada di sana` : `Dari pusat ${dest!.name}`)}</span>
-      {!me && <button className="link" onClick={() => locate().catch((e) => setMsg(e.message))}>Pakai posisi saya</button>}
     </div>
   );
 }

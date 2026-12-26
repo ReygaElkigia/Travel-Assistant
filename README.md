@@ -6,6 +6,7 @@ Pemandu perjalanan di browser untuk orang Indonesia yang bepergian ke negara den
 | --- | --- |
 | Beranda | Jam, cuaca, sapaan, kurs ke rupiah, dan nomor darurat di tujuan |
 | Kamera | Foto papan, menu, atau label. Terjemahan muncul di atas tulisannya |
+| Sekitar | Peta 3D dengan air minum, toilet, mushola, dan sembilan jenis tempat lain di dekat pengguna, lalu panduan jalan kaki ke sana |
 | Rute | Cari tempat dan fasilitas sekitar, rute jalan kaki, sepeda, mobil, panduan suara per belokan, dan kartu alamat untuk sopir |
 | Bicara | Terjemahan dua arah dengan suara, dan 12 frasa siap pakai |
 | Budaya | Etika, tip, makanan halal, transportasi, dan tempat ibadah |
@@ -40,6 +41,7 @@ Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas
 | OpenFreeMap | Peta | Area peta yang dilihat |
 | Photon (komoot) | Pencarian tempat | Kata pencarian dan posisi |
 | Nominatim (OpenStreetMap) | Cadangan pencarian tempat saat Photon mati | Kata pencarian dan posisi |
+| Overpass (OpenStreetMap) | Daftar tempat di halaman Sekitar | Koordinat pusat pencarian |
 | FOSSGIS OSRM | Rute | Titik awal dan tujuan |
 | Open-Meteo | Cuaca dan zona waktu | Koordinat tujuan |
 | ExchangeRate-API | Kurs | Kode mata uang |

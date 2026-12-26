@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRightIcon, CameraIcon, ChatCircleTextIcon, HandWavingIcon, PathIcon, PhoneIcon, SpeakerHighIcon, TranslateIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CameraIcon, ChatCircleTextIcon, HandWavingIcon, PathIcon, PersonSimpleWalkIcon, PhoneIcon, SpeakerHighIcon, TranslateIcon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTrip } from "@/components/trip";
@@ -11,7 +11,8 @@ import { speak } from "@/lib/translate";
 
 const BOARD = [
   { href: "/kamera", label: "Baca tulisan asing", hint: "Arahkan kamera ke papan, menu, atau label", Icon: CameraIcon },
-  { href: "/rute", label: "Cari jalan", hint: "Rute, tempat sekitar, dan alamat untuk sopir", Icon: PathIcon },
+  { href: "/sekitar", label: "Lihat sekitar", hint: "Peta 3D: air minum, toilet, mushola, dan lainnya", Icon: PersonSimpleWalkIcon },
+  { href: "/rute", label: "Cari jalan", hint: "Rute ke mana saja dan alamat untuk sopir", Icon: PathIcon },
   { href: "/bicara", label: "Bicara dengan orang sini", hint: "Terjemahan dua arah dengan suara", Icon: TranslateIcon },
   { href: "/budaya", label: "Kebiasaan setempat", hint: "Yang sopan, yang dilarang, dan soal tip", Icon: HandWavingIcon },
   { href: "/tanya", label: "Tanya pemandu", hint: "Apa pun tentang tempat ini", Icon: ChatCircleTextIcon },

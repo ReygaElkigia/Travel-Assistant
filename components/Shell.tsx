@@ -1,6 +1,6 @@
 "use client";
 
-import { CameraIcon, ChatCircleTextIcon, HandWavingIcon, MapPinIcon, PathIcon, SignpostIcon, TranslateIcon, XIcon } from "@phosphor-icons/react";
+import { CameraIcon, ChatCircleTextIcon, HandWavingIcon, MapPinIcon, PathIcon, PersonSimpleWalkIcon, SignpostIcon, TranslateIcon, XIcon } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
@@ -10,6 +10,7 @@ import { useTrip } from "./trip";
 const NAV = [
   { href: "/", label: "Beranda", Icon: SignpostIcon },
   { href: "/kamera", label: "Kamera", Icon: CameraIcon },
+  { href: "/sekitar", label: "Sekitar", Icon: PersonSimpleWalkIcon },
   { href: "/rute", label: "Rute", Icon: PathIcon },
   { href: "/bicara", label: "Bicara", Icon: TranslateIcon },
   { href: "/budaya", label: "Budaya", Icon: HandWavingIcon },

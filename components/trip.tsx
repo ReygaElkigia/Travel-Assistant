@@ -7,13 +7,16 @@ import type { Place, Point } from "@/lib/types";
 
 type Dest = Place & { here: boolean };
 
+/** accuracy: radius ketidakpastian GPS dalam meter. */
+export type Fix = Point & { accuracy: number };
+
 type Trip = {
   ready: boolean;
   dest: Dest | null;
   country: Country | undefined;
   /** Bahasa setempat di tujuan. */
   lang: string;
-  me: Point | null;
+  me: Fix | null;
   /** Titik awal: posisi pengguna bila dekat tujuan, selain itu pusat tujuan. */
   origin: Point;
   nearDest: boolean;
@@ -33,13 +36,13 @@ const GEO_ERROR: Record<number, string> = {
 export function TripProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [dest, setDestState] = useState<Dest | null>(null);
-  const [me, setMe] = useState<Point | null>(null);
+  const [me, setMe] = useState<Fix | null>(null);
   const watch = useRef<number | null>(null);
 
   const follow = useCallback(() => {
     if (watch.current !== null) return;
     watch.current = navigator.geolocation.watchPosition(
-      ({ coords }) => setMe({ lat: coords.latitude, lon: coords.longitude }),
+      ({ coords }) => setMe({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy }),
       () => {},
       { enableHighAccuracy: true, maximumAge: 5000 },
     );
@@ -79,7 +82,7 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
         if (!("geolocation" in navigator)) return no(new Error("Perangkat ini tidak bisa membagikan lokasi. Pilih kota sendiri."));
         navigator.geolocation.getCurrentPosition(
           ({ coords }) => {
-            const p = { lat: coords.latitude, lon: coords.longitude };
+            const p = { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy };
             setMe(p);
             follow();
             ok(p);
