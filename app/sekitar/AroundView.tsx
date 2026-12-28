@@ -2,11 +2,12 @@
 
 import {
   ArmchairIcon, ArrowBendUpLeftIcon, ArrowBendUpRightIcon, ArrowLeftIcon, ArrowUDownLeftIcon, ArrowUpIcon, DropIcon, FirstAidIcon, FlagCheckeredIcon,
-  ForkKnifeIcon, HospitalIcon, MoneyIcon, MosqueIcon, NavigationArrowIcon, PlayIcon, PoliceCarIcon, SpeakerHighIcon, SpeakerSlashIcon, StorefrontIcon,
+  ForkKnifeIcon, HospitalIcon, MoneyIcon, MosqueIcon, NavigationArrowIcon, PersonSimpleWalkIcon, PlayIcon, PoliceCarIcon, SpeakerHighIcon, SpeakerSlashIcon, StorefrontIcon,
   ToiletIcon, TrainIcon, XIcon,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OriginNote } from "@/components/OriginNote";
+import { StreetView, type Look } from "@/components/StreetView";
 import { useTrip } from "@/components/trip";
 import { WalkMap } from "@/components/WalkMap";
 import { around, askAgain, KINDS, kindOf, type Around, type AroundId, type Spot } from "@/lib/around";
@@ -15,7 +16,7 @@ import { speak } from "@/lib/translate";
 import type { Point } from "@/lib/types";
 import { Motion, standing, type Pose } from "@/lib/motion";
 import { Sensors } from "@/lib/sensors";
-import { makeTrack } from "@/lib/walk";
+import { headingAt, makeTrack, move, pointAt, type Track } from "@/lib/walk";
 
 const ICON: Record<AroundId, typeof DropIcon> = {
   air: DropIcon, toilet: ToiletIcon, mushola: MosqueIcon, halal: ForkKnifeIcon, makan: ForkKnifeIcon, minimarket: StorefrontIcon, atm: MoneyIcon,
@@ -46,6 +47,17 @@ const icon = (s: Spot) => {
 /** Suara Indonesia tidak bisa membaca nama jalan beraksara lain, jadi nama itu hanya ditampilkan. */
 const spoken = (step: string) => step.replace(/ (?:ke|di) (?!arah )(?=.*[^\p{Script=Latin}\P{L}]).*$/u, "");
 
+/** Kecepatan pratinjau dalam meter per detik. Dilihat dari setinggi mata, kecepatan peta terasa seperti naik mobil. */
+const demoSpeed = (t: Track, street: boolean) => (street ? 5 : Math.min(40, Math.max(7, t.total / 45)));
+
+/** Berdiri di ujung rute dan menghadap tempatnya, supaya pengguna mengenali pintu masuknya sebelum berangkat. */
+function doorstep(t: Track, to: Point): Pose {
+  const end = pointAt(t, t.total);
+  if (distance(end.at, to) > 6) return standing(end.at, to, 0);
+  const back = pointAt(t, t.total - 15);
+  return standing(back.at, to, 0);
+}
+
 export function AroundView() {
   const { dest, me, origin, nearDest, lang, locate } = useTrip();
   const [sensors] = useState(() => new Sensors());
@@ -63,6 +75,10 @@ export function AroundView() {
   const [routeError, setRouteError] = useState("");
   const [walk, setWalk] = useState<Walk | null>(null);
   const [voice, setVoice] = useState(true);
+  const [street, setStreet] = useState(false);
+  const [look] = useState<Look>(() => ({ yaw: 0, tilt: 0 }));
+  /** Tempat berdiri di street view setelah pengguna menekan Maju. */
+  const [spot, setSpot] = useState<Pose | null>(null);
   const from = useRef(origin);
   from.current = origin;
   const now = useRef(walk);
@@ -267,26 +283,42 @@ export function AroundView() {
   };
   const preview = () => {
     guiding.current = true;
-    motion.current = new Motion(track!, null, Math.min(40, Math.max(7, track!.total / 45)));
+    motion.current = new Motion(track!, null, demoSpeed(track!, street));
     setWalk({ real: false, along: 0, done: false });
   };
 
   const idle = useRef<Pose>(standing(origin, null, 0));
-  idle.current = standing(origin, selected, nearDest && me ? me.accuracy : 0);
+  idle.current = street && spot ? spot : street && selected && track ? doorstep(track, selected) : standing(origin, selected, nearDest && me ? me.accuracy : 0);
   const pose = useCallback(() => motion.current?.pose() ?? idle.current, []);
+
+  useEffect(() => {
+    setSpot(null);
+    look.yaw = look.tilt = 0;
+  }, [street, selected, track, isReal, running, look]);
+  const flip = () => {
+    if (motion.current?.demo) motion.current.demo = demoSpeed(track!, !street);
+    setStreet(!street);
+  };
+  const forward = useCallback((view: number) => {
+    const p = pose();
+    const r = (view * Math.PI) / 180;
+    setSpot({ ...p, at: move(p.at, Math.sin(r) * 10, Math.cos(r) * 10) });
+  }, [pose]);
 
   const pick = useCallback((s: Spot) => {
     if (!guiding.current) setSelected(s);
   }, []);
   const onPan = useCallback((c: Point) => setPanned(c), []);
-  const farPan = !selected && !walk && panned && distance(panned, area) > 500;
+  const farPan = !street && !selected && !walk && panned && distance(panned, area) > 500;
 
   const StepIcon = !step || walk?.done ? FlagCheckeredIcon : step.icon === "tiba" ? ArrowUpIcon : STEP_ICON[step.icon];
   return (
-    <div className="around" data-walk={walk ? "" : undefined}>
+    <div className="around" data-walk={walk ? "" : undefined} data-street={street ? "" : undefined}>
       <div className="around-map">
         <h1 className="sr">Peta 3D sekitar</h1>
-        <WalkMap center={area} pose={pose} spots={spots} nearest={nearest} selected={selected} route={route} track={track} along={walk ? walk.along : null} onPick={pick} onPan={onPan} icon={icon} />
+        <WalkMap center={area} pose={pose} spots={spots} nearest={nearest} selected={selected} route={route} track={track} along={walk ? walk.along : null} street={street} look={look} onPick={pick} onPan={onPan} icon={icon} />
+        {street && <StreetView pose={pose} look={look} ahead={walk && track && !walk.done ? headingAt(track, walk.along) : null} onStep={walk ? null : forward} onClose={flip} />}
+        {!street && <button className="btn btn-ink street-flip" onClick={flip}><PersonSimpleWalkIcon weight="fill" aria-hidden /> Street view</button>}
         {walk && route && (
           <div className="turn">
             <StepIcon weight="bold" aria-hidden />
@@ -301,7 +333,7 @@ export function AroundView() {
             <button className="icon-btn" onClick={stop} aria-label={walk.real ? "Hentikan panduan" : "Tutup pratinjau"}><XIcon weight="bold" /></button>
           </div>
         )}
-        {!walk && !selected && (
+        {!walk && !selected && !street && (
           <div className="around-kinds" role="group" aria-label="Yang ditampilkan di peta">
             {KINDS.map((k) => {
               const I = ICON[k.id];
@@ -316,7 +348,7 @@ export function AroundView() {
         {walk && route ? (
           <div className="walk-left">
             <p className="eta"><strong>{walk.done ? "Sampai" : fmtDur((left / (route.distance || 1)) * route.duration)}</strong> {walk.done ? selected?.name : `${fmtNear(left)} ke ${selected?.name}`}</p>
-            {!walk.real && <p className="muted">Ini pratinjau. Tokohnya berjalan lebih cepat dari Anda.</p>}
+            {!walk.real && <p className="muted">Ini pratinjau. Jalannya lebih cepat dari Anda.</p>}
             <button className="btn" onClick={stop}>{walk.done ? "Selesai" : walk.real ? "Hentikan panduan" : "Tutup pratinjau"}</button>
           </div>
         ) : selected ? (

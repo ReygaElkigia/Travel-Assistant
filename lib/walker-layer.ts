@@ -71,6 +71,8 @@ export class WalkerLayer implements CustomLayerInterface {
   /** Putaran ayunan kaki dalam radian, dan lebar ayunannya dari 0 sampai 1. */
   phase = 0;
   swing = 0;
+  /** Di street view, tokohnya adalah pengguna sendiri. */
+  hidden = false;
   private program: WebGLProgram | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private buffer: WebGLBuffer | null = null;
@@ -116,7 +118,7 @@ export class WalkerLayer implements CustomLayerInterface {
 
   render: CustomLayerInterface["render"] = (context, { defaultProjectionData }) => {
     const gl = context as WebGL2RenderingContext;
-    if (!this.program) return;
+    if (!this.program || this.hidden) return;
     const spot = this.ml.MercatorCoordinate.fromLngLat([this.at.lon, this.at.lat], 0);
     const m = spot.meterInMercatorCoordinateUnits();
     const h = (this.heading * Math.PI) / 180;

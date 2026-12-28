@@ -318,6 +318,30 @@ dialog::backdrop { background: rgb(20 23 26 / .6); }
 .near { display: grid; gap: 6px; }
 .walk-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
 
+/* Street view: foto dan tombolnya di atas peta yang dilihat dari setinggi mata. */
+.street-flip { position: absolute; left: 10px; bottom: 14px; z-index: 5; }
+.around[data-street] .maplibregl-ctrl-top-right, .post[data-out] { visibility: hidden; }
+.around[data-street] .maplibregl-ctrl-bottom-right { bottom: 122px; }
+.street { position: absolute; inset: 0; z-index: 2; }
+.street-round, .street-round canvas, .street-flat, .street-flat img, .street-hand { position: absolute; inset: 0; width: 100%; height: 100%; }
+.street-round { opacity: 0; transition: opacity .3s; }
+.street-round[data-on] { opacity: 1; }
+.street-flat img { object-fit: cover; object-position: var(--at, 50% 50%); animation: appear .3s; }
+@keyframes appear { from { opacity: 0; } }
+.street-hand { cursor: grab; touch-action: none; }
+.street-hand:active { cursor: grabbing; }
+.street-hand:focus-visible { outline-offset: -4px; }
+.street-arrow { position: absolute; left: 50%; bottom: 128px; width: 104px; height: 104px; margin-left: -52px; perspective: 260px; pointer-events: none; }
+.street-arrow svg { width: 100%; height: 100%; fill: var(--route); stroke: #fff; stroke-width: 4; stroke-linejoin: round; transform: rotateX(58deg) rotateZ(var(--turn, 0deg)); }
+.street-foot { position: absolute; inset: auto 0 0; display: grid; gap: 10px; }
+.street-go { display: flex; gap: 8px; padding: 0 10px; pointer-events: none; }
+.street-go > * { pointer-events: auto; }
+.street-go .btn-sign { margin-left: auto; }
+.street-bar { display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 8px 10px; background: var(--ink); color: #fff; }
+.street-bar p { flex: 1; min-width: 0; font-size: .875rem; line-height: 1.35; overflow-wrap: anywhere; }
+.street-bar p a { color: var(--sign); }
+.street-bar .btn { flex: none; padding: 8px 12px; }
+
 /* Bicara */
 .talk { display: grid; gap: 36px; padding: 22px 20px 36px; }
 .talk-main, .talk-book { display: grid; gap: 14px; align-content: start; min-width: 0; }

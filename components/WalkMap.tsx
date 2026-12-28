@@ -3,11 +3,12 @@
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { STREET_FOV, type Look } from "@/components/StreetView";
 import type { Spot } from "@/lib/around";
-import type { Route } from "@/lib/geo";
+import { distance, type Route } from "@/lib/geo";
 import type { Point } from "@/lib/types";
 import type { Pose } from "@/lib/motion";
-import { circle, passed, turnBy, type Track } from "@/lib/walk";
+import { bearing, circle, move, passed, turnBy, type Track } from "@/lib/walk";
 import { WalkerLayer } from "@/lib/walker-layer";
 
 type Props = {
@@ -22,6 +23,9 @@ type Props = {
   track: Track | null;
   /** Sejauh mana rute sudah dilewati, dalam meter. null: tidak sedang memandu. */
   along: number | null;
+  /** Melihat dari setinggi mata, bukan dari atas. */
+  street: boolean;
+  look: Look;
   onPick: (s: Spot) => void;
   onPan: (center: Point) => void;
   icon: (s: Spot) => React.ReactNode;
@@ -40,9 +44,23 @@ const WALK = { pitch: 60, zoom: 18.1 };
 /** Gedung dipendekkan saat memandu, supaya jalan dan penanda di belakangnya tetap tampak. */
 const buildingHeight = (max: number): ExpressionSpecification => ["min", max, ["coalesce", ["get", "render_height"], 5]];
 
+/** Tinggi mata, dan jarak titik yang dipandang, dalam meter. */
+const EYE = 2;
+const GAZE = 20;
+/** Papan sejauh ini masih digambar di street view. */
+const SIGHT = 160;
+
+/** Kamera yang berdiri di satu titik dan memandang ke satu arah. */
+function eye({ map, ml }: Live, at: Point, view: number, tilt: number) {
+  const r = (view * Math.PI) / 180;
+  const t = (tilt * Math.PI) / 180;
+  const to = move(at, Math.sin(r) * Math.cos(t) * GAZE, Math.cos(r) * Math.cos(t) * GAZE);
+  map.jumpTo(map.calculateCameraOptionsFromTo(new ml.LngLat(at.lon, at.lat), EYE, new ml.LngLat(to.lon, to.lat), EYE + Math.sin(t) * GAZE));
+}
+
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function WalkMap({ center, pose, spots, nearest, selected, route, track, along, onPick, onPan, icon }: Props) {
+export function WalkMap({ center, pose, spots, nearest, selected, route, track, along, street, look, onPick, onPan, icon }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [failed, setFailed] = useState(false);
@@ -52,8 +70,8 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
   const pan = useRef(onPan);
   pan.current = onPan;
   const guiding = along !== null;
-  const view = useRef({ guiding, free });
-  view.current = { guiding, free };
+  const view = useRef({ guiding, free, street });
+  view.current = { guiding, free, street };
 
   useEffect(() => {
     let m: MlMap | undefined;
@@ -111,6 +129,7 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
     const { map, walker } = live;
     let { at, heading } = pose();
     let last = 0;
+    let gaze = "";
     let frame = requestAnimationFrame(function tick(now) {
       frame = requestAnimationFrame(tick);
       // Layar 120 Hz cukup digambar 60 kali per detik, supaya hemat baterai.
@@ -123,6 +142,15 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
       at = { lat: at.lat + (t.at.lat - at.lat) * k, lon: at.lon + (t.at.lon - at.lon) * k };
       const off = turnBy(heading, t.heading);
       heading += off * (1 - Math.exp(-dt * (4 + Math.abs(off) / 10)));
+
+      if (view.current.street) {
+        const key = [at.lat.toFixed(7), at.lon.toFixed(7), (heading + look.yaw).toFixed(2), look.tilt.toFixed(2)].join();
+        if (key !== gaze) eye(live, at, heading + look.yaw, look.tilt);
+        if (key !== gaze) hide(pins.current, at, heading + look.yaw);
+        gaze = key;
+        return;
+      }
+      gaze = "";
 
       const perPx = (40_075_016 * Math.cos((at.lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
       const size = Math.min(60, Math.max(3, perPx * 46));
@@ -144,10 +172,38 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
       map.jumpTo({ center: moved ? [at.lon, at.lat] : c, bearing: map.getBearing() + (Math.abs(turn) < 0.3 ? 0 : turn * (1 - Math.exp(-dt * (1.8 + Math.abs(turn) / 20)))) });
     });
     return () => cancelAnimationFrame(frame);
-  }, [live, pose]);
+  }, [live, pose, look]);
+
+  // Masuk dan keluar dari street view.
+  const was = useRef(false);
+  useEffect(() => {
+    if (!live || street === was.current) return;
+    was.current = street;
+    const { map, walker } = live;
+    map.stop();
+    dressStreet(map, street);
+    walker.hidden = street;
+    if (street) {
+      map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      map.setMaxZoom(24);
+      map.setMaxPitch(140);
+      map.setCenterClampedToGround(false);
+      map.setVerticalFieldOfView(STREET_FOV);
+      map.keyboard.disable();
+      return;
+    }
+    const { at, heading } = pose();
+    map.setVerticalFieldOfView(36.87);
+    map.jumpTo({ center: [at.lon, at.lat], elevation: 0, zoom: 17.4, pitch: WALK.pitch, bearing: heading });
+    map.setCenterClampedToGround(true);
+    map.setMaxPitch(72);
+    map.setMaxZoom(22);
+    map.keyboard.enable();
+    hide(pins.current, null, 0);
+  }, [live, street, pose]);
 
   useEffect(() => {
-    if (!live) return;
+    if (!live || street) return;
     const { map } = live;
     map.setPaintProperty("gedung-3d", "fill-extrusion-height", buildingHeight(guiding ? 14 : 90));
     map.setPaintProperty("gedung-3d", "fill-extrusion-opacity", guiding ? 0.72 : 0.9);
@@ -156,14 +212,14 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
     const h = map.getContainer().clientHeight;
     if (guiding) map.easeTo({ ...WALK, center: [p.lon, p.lat], bearing: heading, padding: { top: h * 0.34, bottom: 0, left: 0, right: 0 }, duration: 1200 });
     else map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  }, [live, guiding, pose]);
+  }, [live, guiding, pose, street]);
 
   useEffect(() => {
-    if (!live || guiding || selected) return;
+    if (!live || guiding || selected || street) return;
     live.map.easeTo({ center: [center.lon, center.lat], ...LOOK, duration: 900 });
     // Memusatkan hanya saat titik tengahnya berganti, bukan setiap panduan selesai.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, center.lat, center.lon]);
+  }, [live, center.lat, center.lon, street]);
 
   useEffect(() => {
     if (!live) return;
@@ -173,13 +229,13 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
     map.getSource<GeoJSONSource>("sisa")!.setData(line(end && selected ? [end, [selected.lon, selected.lat]] : []));
     const beam = selected && circle(selected, 3.2);
     map.getSource<GeoJSONSource>("tiang")!.setData(beam ?? empty);
-    if (!selected || view.current.guiding) return;
+    if (!selected || view.current.guiding || street) return;
     const b = new ml.LngLatBounds();
     const { at } = pose();
     b.extend([at.lon, at.lat]).extend([selected.lon, selected.lat]);
     route?.line.forEach((p) => b.extend(p));
     map.fitBounds(b, { padding: { top: 90, bottom: 50, left: 60, right: 60 }, maxZoom: 17.4, pitch: 50, bearing: map.getBearing(), duration: 900 });
-  }, [live, route, selected, pose]);
+  }, [live, route, selected, pose, street]);
 
   // Bagian rute yang sudah dilewati menjadi abu-abu.
   useEffect(() => {
@@ -210,13 +266,22 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
       {live && shown.map((s) => (
         <SpotPin key={`${s.cat}${s.id}`} live={live} pins={pins.current} spot={s} on={selected?.id === s.id} dim={guiding && selected?.id !== s.id} near={nearest.get(s.id)} onPick={onPick}>{icon(s)}</SpotPin>
       ))}
-      {guiding && free && <button className="btn btn-sign walk-follow" onClick={() => setFree(false)}>Ikuti lagi</button>}
+      {guiding && free && !street && <button className="btn btn-sign walk-follow" onClick={() => setFree(false)}>Ikuti lagi</button>}
       {!drawn && <p className="map-wait" role="status">Memuat peta 3D…</p>}
     </>
   );
 }
 
-type Pin = { marker: Marker; boost: number };
+type Pin = { marker: Marker; boost: number; on: boolean };
+
+/** Di street view, papan yang jauh atau di belakang pengguna disembunyikan. at null: tampilkan semua. */
+function hide(pins: Set<Pin>, at: Point | null, view: number) {
+  pins.forEach((p) => {
+    const { lat, lng: lon } = p.marker.getLngLat();
+    const out = at && ((!p.on && distance(at, { lat, lon }) > SIGHT) || Math.abs(turnBy(view, bearing(at, { lat, lon }))) > 60);
+    p.marker.getElement().toggleAttribute("data-out", Boolean(out));
+  });
+}
 
 function SpotPin({ live, pins, spot, on, dim, near, onPick, children }: {
   live: Live; pins: Set<Pin>; spot: Spot; on: boolean; dim: boolean; near?: string; onPick: (s: Spot) => void; children: React.ReactNode;
@@ -227,7 +292,7 @@ function SpotPin({ live, pins, spot, on, dim, near, onPick, children }: {
 
   useEffect(() => {
     const marker = new live.ml.Marker({ element: el, anchor: "bottom" }).setLngLat([spot.lon, spot.lat]).addTo(live.map);
-    const p = { marker, boost: 0 };
+    const p = { marker, boost: 0, on: false };
     pin.current = p;
     pins.add(p);
     return () => {
@@ -245,7 +310,7 @@ function SpotPin({ live, pins, spot, on, dim, near, onPick, children }: {
     el.setAttribute("aria-label", near ? `${spot.name}, ${near}` : spot.name);
     el.onclick = pick;
     (el as HTMLButtonElement).disabled = dim;
-    if (pin.current) pin.current.boost = on ? 20_000 : near ? 10_000 : 0;
+    if (pin.current) Object.assign(pin.current, { boost: on ? 20_000 : near ? 10_000 : 0, on });
   }, [el, spot, on, dim, near, pick]);
 
   return createPortal(<><span className="post-sign">{children}{near && <b>{near}</b>}</span><i /></>, el);
@@ -287,6 +352,41 @@ function dress(map: MlMap, walker: WalkerLayer) {
   map.addLayer({ id: "lewat", type: "line", source: "lewat", layout: round, paint: { "line-color": "#9aa3a8", "line-width": wide(6, 19) } }, labels);
   map.addLayer({ id: "tiang", type: "fill-extrusion", source: "tiang", paint: { "fill-extrusion-color": "#ffc61a", "fill-extrusion-height": 26, "fill-extrusion-opacity": 0.6 } }, labels);
   map.addLayer(walker, labels);
+}
+
+/** Di street view gedung tampil setinggi aslinya dan berjendela. Tulisan peta disembunyikan karena terbaring di jalan. */
+function dressStreet(map: MlMap, on: boolean) {
+  if (!map.hasImage("jendela")) map.addImage("jendela", windows(), { pixelRatio: 1 });
+  map.setPaintProperty("gedung-3d", "fill-extrusion-pattern", on ? "jendela" : undefined);
+  map.setPaintProperty("gedung-3d", "fill-extrusion-height", on ? ["coalesce", ["get", "render_height"], 5] : buildingHeight(90));
+  map.setPaintProperty("gedung-3d", "fill-extrusion-base", on ? ["coalesce", ["get", "render_min_height"], 0] : ["min", 8, ["coalesce", ["get", "render_min_height"], 0]]);
+  map.setPaintProperty("gedung-3d", "fill-extrusion-opacity", on ? 1 : 0.9);
+  map.setLayoutProperty("tiang", "visibility", on ? "none" : "visible");
+  for (const l of map.getStyle().layers) {
+    if (l.type !== "symbol" || l.id === "rute-panah" || l.id.includes("shield")) continue;
+    map.setLayoutProperty(l.id, "visibility", on ? "none" : "visible");
+  }
+}
+
+/** Sepetak dinding dengan empat jendela, diulang di seluruh gedung. */
+function windows() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d")!;
+  const box = (color: string, ...at: [number, number, number, number]) => {
+    x.fillStyle = color;
+    x.fillRect(...at);
+  };
+  box("#d9d3c4", 0, 0, 128, 128);
+  box("#cbc4b4", 0, 56, 128, 3);
+  box("#cbc4b4", 0, 115, 128, 3);
+  for (const [i, j] of [[0, 0], [64, 0], [0, 59], [64, 59]]) {
+    box("#f0ece1", i + 15, j + 10, 34, 38);
+    box("#6f8a99", i + 18, j + 13, 28, 32);
+    box("#8fa9b6", i + 18, j + 13, 28, 12);
+    box("#f0ece1", i + 31, j + 13, 2, 32);
+  }
+  return x.getImageData(0, 0, 128, 128);
 }
 
 /** Tanda > putih yang berjajar di sepanjang rute. */

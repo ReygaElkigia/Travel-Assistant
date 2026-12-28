@@ -35,7 +35,7 @@ export class Motion {
   private facing = 0;
 
   /** demo: kecepatan pratinjau dalam meter per detik, tanpa GPS dan sensor. */
-  constructor(track: Track, private sensors: Sensors | null, private demo = 0) {
+  constructor(track: Track, private sensors: Sensors | null, public demo = 0) {
     this.track = track;
     this.facing = headingAt(track, 0);
   }
