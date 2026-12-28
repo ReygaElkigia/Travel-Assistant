@@ -6,27 +6,29 @@ import { createPortal } from "react-dom";
 import type { Spot } from "@/lib/around";
 import type { Route } from "@/lib/geo";
 import type { Point } from "@/lib/types";
-import { circle, turnBy, walker } from "@/lib/walk";
-
-export type Avatar = { at: Point; heading: number; moving: boolean; accuracy: number };
+import type { Pose } from "@/lib/motion";
+import { circle, passed, turnBy, type Track } from "@/lib/walk";
+import { WalkerLayer } from "@/lib/walker-layer";
 
 type Props = {
   center: Point;
-  avatar: Avatar;
+  /** Posisi pengguna saat ini, dibaca setiap gambar. */
+  pose: () => Pose;
   spots: Spot[];
   /** Tempat terdekat per jenis: papannya lebih besar dan memuat jarak. */
   nearest: Map<string, string>;
   selected: Spot | null;
   route: Route | null;
-  /** Arah pandang saat memandu. null: peta bebas digeser. */
-  guide: number | null;
+  track: Track | null;
+  /** Sejauh mana rute sudah dilewati, dalam meter. null: tidak sedang memandu. */
+  along: number | null;
   onPick: (s: Spot) => void;
   onPan: (center: Point) => void;
   icon: (s: Spot) => React.ReactNode;
 };
 
 type Ml = typeof import("maplibre-gl");
-type Live = { map: MlMap; ml: Ml };
+type Live = { map: MlMap; ml: Ml; walker: WalkerLayer };
 
 const line = (coords: [number, number][]) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }) as const;
 const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -40,7 +42,7 @@ const buildingHeight = (max: number): ExpressionSpecification => ["min", max, ["
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function WalkMap({ center, avatar, spots, nearest, selected, route, guide, onPick, onPan, icon }: Props) {
+export function WalkMap({ center, pose, spots, nearest, selected, route, track, along, onPick, onPan, icon }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [failed, setFailed] = useState(false);
@@ -49,10 +51,9 @@ export function WalkMap({ center, avatar, spots, nearest, selected, route, guide
   const start = useRef(center);
   const pan = useRef(onPan);
   pan.current = onPan;
-  const target = useRef(avatar);
-  target.current = avatar;
-  const view = useRef({ guide, free });
-  view.current = { guide, free };
+  const guiding = along !== null;
+  const view = useRef({ guiding, free });
+  view.current = { guiding, free };
 
   useEffect(() => {
     let m: MlMap | undefined;
@@ -68,6 +69,8 @@ export function WalkMap({ center, avatar, spots, nearest, selected, route, guide
           ...LOOK,
           bearing: -20,
           maxPitch: 72,
+          // Layar HP yang sangat rapat tidak perlu digambar penuh: gerakannya jadi lebih lancar.
+          pixelRatio: Math.min(devicePixelRatio, 2),
           minZoom: 12,
           attributionControl: { compact: true },
         });
@@ -88,11 +91,12 @@ export function WalkMap({ center, avatar, spots, nearest, selected, route, guide
         pan.current({ lat: c.lat, lon: c.lng });
       });
       for (const type of ["dragstart", "rotatestart", "pitchstart"] as const) {
-        map.on(type, (e) => { if ("originalEvent" in e && e.originalEvent && view.current.guide !== null) setFree(true); });
+        map.on(type, (e) => { if ("originalEvent" in e && e.originalEvent && view.current.guiding) setFree(true); });
       }
       map.once("style.load", () => {
-        dress(map);
-        if (!gone) setLive({ map, ml });
+        const walker = new WalkerLayer(ml);
+        dress(map, walker);
+        if (!gone) setLive({ map, ml, walker });
       });
     }, () => setFailed(true));
     return () => {
@@ -101,54 +105,58 @@ export function WalkMap({ center, avatar, spots, nearest, selected, route, guide
     };
   }, []);
 
-  // Tokoh bergerak halus menuju posisi terbaru, karena GPS hanya memberi titik sesekali.
+  // Tokoh dan kamera digerakkan bersama di setiap gambar layar.
   useEffect(() => {
     if (!live) return;
-    const { map } = live;
-    let { at, heading } = target.current;
+    const { map, walker } = live;
+    let { at, heading } = pose();
     let last = 0;
-    let phase = 0;
-    let drawnKey = "";
     let frame = requestAnimationFrame(function tick(now) {
       frame = requestAnimationFrame(tick);
-      if (now - last < 50) return;
+      // Layar 120 Hz cukup digambar 60 kali per detik, supaya hemat baterai.
+      if (now - last < 12) return;
       const dt = Math.min(0.2, (now - last) / 1000);
       last = now;
-      const t = target.current;
-      const k = Math.min(1, dt * 5);
+      const t = pose();
       const jump = Math.abs(t.at.lat - at.lat) + Math.abs(t.at.lon - at.lon) > 0.003;
-      at = jump ? t.at : { lat: at.lat + (t.at.lat - at.lat) * k, lon: at.lon + (t.at.lon - at.lon) * k };
-      heading += turnBy(heading, t.heading) * k;
-      if (t.moving && !still()) phase += dt * 9;
+      const k = jump ? 1 : 1 - Math.exp(-dt * 9);
+      at = { lat: at.lat + (t.at.lat - at.lat) * k, lon: at.lon + (t.at.lon - at.lon) * k };
+      const off = turnBy(heading, t.heading);
+      heading += off * (1 - Math.exp(-dt * (4 + Math.abs(off) / 10)));
+
       const perPx = (40_075_016 * Math.cos((at.lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
       const size = Math.min(60, Math.max(3, perPx * 46));
-      const key = `${at.lat.toFixed(6)}|${at.lon.toFixed(6)}|${heading.toFixed(0)}|${phase.toFixed(1)}|${size.toFixed(1)}`;
-      if (key !== drawnKey) {
-        drawnKey = key;
-        map.getSource<GeoJSONSource>("tokoh")?.setData(walker(at, heading, size, t.moving ? Math.sin(phase) : 0));
-        map.getSource<GeoJSONSource>("lingkar")?.setData(circle(at, Math.max(size * 0.45, Math.min(60, t.accuracy))));
+      const ring = Math.max(size * 0.45, Math.min(60, t.accuracy));
+      const swing = still() ? 0 : walker.swing + (Math.min(1, t.speed / 1.1) - walker.swing) * (1 - Math.exp(-dt * 7));
+      const phase = walker.phase + Math.min(9, (t.speed / 0.7) * Math.PI) * dt;
+      const moved =
+        Math.abs(at.lat - walker.at.lat) + Math.abs(at.lon - walker.at.lon) > 2e-8 || Math.abs(turnBy(heading, walker.heading)) > 0.05 ||
+        Math.abs(size - walker.size) > 0.01 || Math.abs(ring - walker.ring) > 0.05 || swing > 0.01 || walker.swing > 0.01;
+      if (moved) {
+        Object.assign(walker, { at, heading, size, ring: walker.ring ? walker.ring + (ring - walker.ring) * (1 - Math.exp(-dt * 4)) : ring, phase, swing: swing < 0.01 ? 0 : swing });
+        map.triggerRepaint();
       }
-      const { guide: look, free: loose } = view.current;
-      if (look !== null && !loose && !map.isMoving()) {
-        const turn = turnBy(map.getBearing(), look);
-        map.jumpTo({ center: [at.lon, at.lat], bearing: map.getBearing() + (Math.abs(turn) < 0.5 ? 0 : turn * Math.min(1, dt * 2.5)) });
-      }
+      const { guiding: led, free: loose } = view.current;
+      if (!led || loose || map.isMoving()) return;
+      const turn = turnBy(map.getBearing(), heading);
+      const c = map.getCenter();
+      if (!moved && Math.abs(turn) < 0.3) return;
+      map.jumpTo({ center: moved ? [at.lon, at.lat] : c, bearing: map.getBearing() + (Math.abs(turn) < 0.3 ? 0 : turn * (1 - Math.exp(-dt * (1.8 + Math.abs(turn) / 20)))) });
     });
     return () => cancelAnimationFrame(frame);
-  }, [live]);
+  }, [live, pose]);
 
-  const guiding = guide !== null;
   useEffect(() => {
     if (!live) return;
     const { map } = live;
     map.setPaintProperty("gedung-3d", "fill-extrusion-height", buildingHeight(guiding ? 14 : 90));
     map.setPaintProperty("gedung-3d", "fill-extrusion-opacity", guiding ? 0.72 : 0.9);
     setFree(false);
-    const p = target.current.at;
+    const { at: p, heading } = pose();
     const h = map.getContainer().clientHeight;
-    if (guiding) map.easeTo({ ...WALK, center: [p.lon, p.lat], bearing: view.current.guide ?? 0, padding: { top: h * 0.34, bottom: 0, left: 0, right: 0 }, duration: 1200 });
+    if (guiding) map.easeTo({ ...WALK, center: [p.lon, p.lat], bearing: heading, padding: { top: h * 0.34, bottom: 0, left: 0, right: 0 }, duration: 1200 });
     else map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  }, [live, guiding]);
+  }, [live, guiding, pose]);
 
   useEffect(() => {
     if (!live || guiding || selected) return;
@@ -165,19 +173,30 @@ export function WalkMap({ center, avatar, spots, nearest, selected, route, guide
     map.getSource<GeoJSONSource>("sisa")!.setData(line(end && selected ? [end, [selected.lon, selected.lat]] : []));
     const beam = selected && circle(selected, 3.2);
     map.getSource<GeoJSONSource>("tiang")!.setData(beam ?? empty);
-    if (!selected || view.current.guide !== null) return;
+    if (!selected || view.current.guiding) return;
     const b = new ml.LngLatBounds();
-    b.extend([target.current.at.lon, target.current.at.lat]).extend([selected.lon, selected.lat]);
+    const { at } = pose();
+    b.extend([at.lon, at.lat]).extend([selected.lon, selected.lat]);
     route?.line.forEach((p) => b.extend(p));
     map.fitBounds(b, { padding: { top: 90, bottom: 50, left: 60, right: 60 }, maxZoom: 17.4, pitch: 50, bearing: map.getBearing(), duration: 900 });
-  }, [live, route, selected]);
+  }, [live, route, selected, pose]);
+
+  // Bagian rute yang sudah dilewati menjadi abu-abu.
+  useEffect(() => {
+    live?.map.getSource<GeoJSONSource>("lewat")!.setData(line(track && along ? passed(track, along) : []));
+  }, [live, track, along]);
 
   // Papan yang lebih dekat ke layar digambar di depan.
   const pins = useRef(new Set<Pin>());
   useEffect(() => {
     if (!live) return;
     const { map } = live;
-    const sort = () => pins.current.forEach((p) => { p.marker.getElement().style.zIndex = String(p.boost + Math.max(0, Math.round(map.project(p.marker.getLngLat()).y))); });
+    let sorted = 0;
+    const sort = () => {
+      if (performance.now() - sorted < 150) return;
+      sorted = performance.now();
+      pins.current.forEach((p) => { p.marker.getElement().style.zIndex = String(p.boost + Math.max(0, Math.round(map.project(p.marker.getLngLat()).y))); });
+    };
     map.on("move", sort);
     sort();
     return () => { map.off("move", sort); };
@@ -233,7 +252,7 @@ function SpotPin({ live, pins, spot, on, dim, near, onPick, children }: {
 }
 
 /** Menyusun lapisan 3D di atas gaya peta dasar. */
-function dress(map: MlMap) {
+function dress(map: MlMap, walker: WalkerLayer) {
   const paint: [string, string, string][] = [
     ["background", "background-color", "#e9ece6"], ["water", "fill-color", "#a9d0e8"], ["park", "fill-color", "#c5dfb4"], ["landcover_wood", "fill-color", "#b9d7a6"],
   ];
@@ -247,7 +266,7 @@ function dress(map: MlMap) {
 
   const labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
   const src = (id: string) => map.addSource(id, { type: "geojson", data: empty });
-  ["rute", "sisa", "lingkar", "tiang", "tokoh"].forEach(src);
+  ["rute", "sisa", "lewat", "tiang"].forEach(src);
 
   map.addLayer({
     id: "gedung-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14, filter: ["!", ["has", "hide_3d"]],
@@ -265,12 +284,9 @@ function dress(map: MlMap) {
   map.addLayer({ id: "sisa", type: "line", source: "sisa", paint: { "line-color": "#0b57d0", "line-width": 5, "line-dasharray": [1, 1] } }, labels);
   map.addImage("panah", arrow(), { pixelRatio: 2 });
   map.addLayer({ id: "rute-panah", type: "symbol", source: "rute", minzoom: 15, layout: { "symbol-placement": "line", "symbol-spacing": 46, "icon-image": "panah", "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": wide(0.6, 1.1) } }, labels);
-  map.addLayer({ id: "lingkar", type: "fill", source: "lingkar", paint: { "fill-color": "#0b57d0", "fill-opacity": 0.22 } }, labels);
+  map.addLayer({ id: "lewat", type: "line", source: "lewat", layout: round, paint: { "line-color": "#9aa3a8", "line-width": wide(6, 19) } }, labels);
   map.addLayer({ id: "tiang", type: "fill-extrusion", source: "tiang", paint: { "fill-extrusion-color": "#ffc61a", "fill-extrusion-height": 26, "fill-extrusion-opacity": 0.6 } }, labels);
-  map.addLayer({
-    id: "tokoh", type: "fill-extrusion", source: "tokoh",
-    paint: { "fill-extrusion-color": ["match", ["get", "part"], "badan", "#ffc61a", "ransel", "#f07d12", "#1d2226"], "fill-extrusion-base": ["get", "from"], "fill-extrusion-height": ["get", "to"] },
-  }, labels);
+  map.addLayer(walker, labels);
 }
 
 /** Tanda > putih yang berjajar di sepanjang rute. */

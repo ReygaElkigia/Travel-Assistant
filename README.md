@@ -6,7 +6,7 @@ Pemandu perjalanan di browser untuk orang Indonesia yang bepergian ke negara den
 | --- | --- |
 | Beranda | Jam, cuaca, sapaan, kurs ke rupiah, dan nomor darurat di tujuan |
 | Kamera | Foto papan, menu, atau label. Terjemahan muncul di atas tulisannya |
-| Sekitar | Peta 3D dengan air minum, toilet, mushola, dan sembilan jenis tempat lain di dekat pengguna, lalu panduan jalan kaki ke sana |
+| Sekitar | Peta 3D dengan air minum, toilet, mushola, dan sembilan jenis tempat lain di dekat pengguna, lalu panduan jalan kaki ke sana. Tokohnya digerakkan sensor langkah dan kompas HP, dan dikoreksi GPS. Data sensor tidak dikirim ke mana pun |
 | Rute | Cari tempat dan fasilitas sekitar, rute jalan kaki, sepeda, mobil, panduan suara per belokan, dan kartu alamat untuk sopir |
 | Bicara | Terjemahan dua arah dengan suara, dan 12 frasa siap pakai |
 | Budaya | Etika, tip, makanan halal, transportasi, dan tempat ibadah |

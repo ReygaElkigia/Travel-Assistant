@@ -3,12 +3,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getCountry, type Country } from "@/lib/countries";
 import { distance, reverse } from "@/lib/geo";
+import type { Fix } from "@/lib/motion";
 import type { Place, Point } from "@/lib/types";
 
 type Dest = Place & { here: boolean };
 
-/** accuracy: radius ketidakpastian GPS dalam meter. */
-export type Fix = Point & { accuracy: number };
+const toFix = ({ coords, timestamp }: GeolocationPosition): Fix => ({
+  lat: coords.latitude,
+  lon: coords.longitude,
+  accuracy: coords.accuracy,
+  speed: coords.speed ?? null,
+  course: Number.isFinite(coords.heading) ? coords.heading : null,
+  time: timestamp ?? Date.now(),
+});
 
 type Trip = {
   ready: boolean;
@@ -21,7 +28,7 @@ type Trip = {
   origin: Point;
   nearDest: boolean;
   setDest: (p: Place, here?: boolean) => void;
-  locate: () => Promise<Point>;
+  locate: () => Promise<Fix>;
 };
 
 const Ctx = createContext<Trip | null>(null);
@@ -42,9 +49,9 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
   const follow = useCallback(() => {
     if (watch.current !== null) return;
     watch.current = navigator.geolocation.watchPosition(
-      ({ coords }) => setMe({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy }),
+      (p) => setMe(toFix(p)),
       () => {},
-      { enableHighAccuracy: true, maximumAge: 5000 },
+      { enableHighAccuracy: true, maximumAge: 0 },
     );
   }, []);
 
@@ -78,11 +85,11 @@ export function TripProvider({ children }: { children: React.ReactNode }) {
 
   const locate = useCallback(
     () =>
-      new Promise<Point>((ok, no) => {
+      new Promise<Fix>((ok, no) => {
         if (!("geolocation" in navigator)) return no(new Error("Perangkat ini tidak bisa membagikan lokasi. Pilih kota sendiri."));
         navigator.geolocation.getCurrentPosition(
-          ({ coords }) => {
-            const p = { lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy };
+          (found) => {
+            const p = toFix(found);
             setMe(p);
             follow();
             ok(p);

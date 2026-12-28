@@ -8,13 +8,14 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OriginNote } from "@/components/OriginNote";
 import { useTrip } from "@/components/trip";
-import { WalkMap, type Avatar } from "@/components/WalkMap";
+import { WalkMap } from "@/components/WalkMap";
 import { around, askAgain, KINDS, kindOf, type Around, type AroundId, type Spot } from "@/lib/around";
-import { distance, fmtDist, fmtDur, getRoute, type Route, type Step } from "@/lib/geo";
+import { distance, fmtDist, fmtDur, fmtNear, getRoute, type Route, type Step } from "@/lib/geo";
 import { speak } from "@/lib/translate";
 import type { Point } from "@/lib/types";
-import { useCompass } from "@/lib/useCompass";
-import { bearing, headingAt, makeTrack, pointAt, progress } from "@/lib/walk";
+import { Motion, standing, type Pose } from "@/lib/motion";
+import { Sensors } from "@/lib/sensors";
+import { makeTrack } from "@/lib/walk";
 
 const ICON: Record<AroundId, typeof DropIcon> = {
   air: DropIcon, toilet: ToiletIcon, mushola: MosqueIcon, halal: ForkKnifeIcon, makan: ForkKnifeIcon, minimarket: StorefrontIcon, atm: MoneyIcon,
@@ -32,9 +33,10 @@ const ROWS = 5;
 /** Pengguna dianggap sampai pada jarak ini, dalam meter. */
 const ARRIVE = 15;
 /** Keluar jalur sejauh ini tiga kali berturut-turut: rute dihitung ulang. */
-const LOST = 40;
+const LOST = 30;
 
-type Walk = { real: boolean; along: number; at: Point; moving: boolean; done: boolean };
+/** Hanya untuk tulisan dan suara. Gerakan tokohnya ada di Motion. */
+type Walk = { real: boolean; along: number; done: boolean };
 
 const icon = (s: Spot) => {
   const I = ICON[s.cat];
@@ -42,11 +44,12 @@ const icon = (s: Spot) => {
 };
 
 /** Suara Indonesia tidak bisa membaca nama jalan beraksara lain, jadi nama itu hanya ditampilkan. */
-const say = (text: string) => speak(text.replace(/ (?:ke|di) (?!arah )(?=.*[^\p{Script=Latin}\P{L}]).*$/u, ""), "id");
+const spoken = (step: string) => step.replace(/ (?:ke|di) (?!arah )(?=.*[^\p{Script=Latin}\P{L}]).*$/u, "");
 
 export function AroundView() {
   const { dest, me, origin, nearDest, lang, locate } = useTrip();
-  const compass = useCompass();
+  const [sensors] = useState(() => new Sensors());
+  const motion = useRef<Motion | null>(null);
   const [on, setOn] = useState<AroundId[]>(FIRST);
   const [area, setArea] = useState<Point>(origin);
   const [browsing, setBrowsing] = useState(false);
@@ -91,9 +94,11 @@ export function AroundView() {
     // Sudah sampai: kembali ke daftar. Berhenti di tengah jalan: hitung rute lagi dari posisi sekarang.
     setSelected((s) => (now.current?.done && now.current.real ? null : s && { ...s }));
     setWalk(null);
-    compass.disable();
+    motion.current = null;
+    sensors.stop();
     speechSynthesis?.cancel();
-  }, [compass]);
+  }, [sensors]);
+  useEffect(() => () => sensors.stop(), [sensors]);
 
   // Posisi pengguna baru diketahui, atau tujuan diganti: cari lagi dari sana.
   useEffect(() => {
@@ -104,9 +109,11 @@ export function AroundView() {
 
   useEffect(() => {
     guiding.current = false;
+    motion.current = null;
+    sensors.stop();
     setSelected(null);
     setWalk(null);
-  }, [dest?.id]);
+  }, [dest?.id, sensors]);
 
   // Pengguna berjalan cukup jauh: daftar sekitar ikut berpindah.
   useEffect(() => {
@@ -159,61 +166,63 @@ export function AroundView() {
   const toStep = step ? track!.stepAt[nextStep] - walk!.along : 0;
   const left = track && walk ? Math.max(0, track.total - walk.along) : 0;
 
-  // Posisi sungguhan: cocokkan ke rute, dan hitung ulang kalau pengguna keluar jalur.
+  // Titik GPS baru mengoreksi tokoh, dan rute dihitung ulang kalau pengguna keluar jalur.
   const lost = useRef(0);
   const rerouting = useRef(false);
   const real = walk?.real && !walk.done;
   useEffect(() => {
-    if (!real || !me || !track || !selected || !now.current) return;
-    const before = now.current.along;
-    const p = progress(track, me, before);
-    lost.current = p.off > Math.max(LOST, me.accuracy * 1.5) ? lost.current + 1 : 0;
-    const done = distance(me, selected) < ARRIVE || (p.off < LOST && track.total - p.along < 8);
-    setWalk((w) => w && { ...w, along: p.along, at: p.off < 25 ? pointAt(track, p.along).at : me, moving: Math.abs(p.along - before) > 1, done });
+    const m = motion.current;
+    if (!real || !me || !selected || !m) return;
+    const { off, left } = m.fix(me);
+    lost.current = off > Math.max(LOST, me.accuracy * 1.5) ? lost.current + 1 : 0;
+    if (distance(me, selected) < ARRIVE || (off < LOST && left < 8)) setWalk((w) => w && { ...w, done: true });
     if (lost.current < 3 || rerouting.current) return;
     rerouting.current = true;
     getRoute(me, selected, "foot")
       .then((r) => {
-        if (!guiding.current) return;
+        if (motion.current !== m) return;
         lost.current = 0;
-        setWalk((w) => w && { ...w, along: 0 });
+        m.reroute(makeTrack(r));
+        setWalk((w) => w && { ...w, along: m.along });
         setRoute(r);
       }, () => {})
       .finally(() => { rerouting.current = false; });
-  }, [me, real, track, selected]);
+  }, [me, real, selected]);
 
-  // Pratinjau: tokoh berjalan sendiri, lebih cepat dari jalan kaki biasa.
-  const demo = walk && !walk.real && !walk.done;
+  // Menggerakkan tokoh di setiap gambar layar. Tulisannya cukup diperbarui beberapa kali per detik.
+  const running = Boolean(walk && !walk.done);
   useEffect(() => {
-    if (!demo || !track) return;
-    const speed = Math.min(40, Math.max(7, track.total / 45));
-    let last = performance.now();
-    const t = setInterval(() => {
-      const now = performance.now();
-      const add = (speed * Math.min(500, now - last)) / 1000;
-      last = now;
-      setWalk((w) => {
-        if (!w) return w;
-        const along = Math.min(track.total, w.along + add);
-        return { ...w, along, at: pointAt(track, along).at, done: along >= track.total };
-      });
-    }, 100);
-    return () => clearInterval(t);
-  }, [demo, track]);
+    if (!running) return;
+    let told = 0;
+    let frame = requestAnimationFrame(function tick(t) {
+      frame = requestAnimationFrame(tick);
+      const m = motion.current;
+      if (!m) return;
+      m.tick(t);
+      if (t - told < 200) return;
+      told = t;
+      const done = !now.current?.real && m.ended;
+      setWalk((w) => (w && (done || Math.abs(w.along - m.along) > 0.5) ? { ...w, along: m.along, done: done || w.done } : w));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [running]);
 
-  // Setiap belokan dibacakan sekali, saat tinggal sekitar 40 meter.
-  const said = useRef("");
-  const soon = step && toStep < 40 ? nextStep : -1;
+  // Setiap belokan dibacakan dua kali: saat tinggal sekitar 40 meter, dan saat sampai di belokannya.
+  const said = useRef(new Set<string>());
   const doneNow = Boolean(walk?.done);
   const isReal = Boolean(walk?.real);
+  const cue = !step || toStep >= 40 ? "" : toStep < 10 && step.icon !== "tiba" ? "kini" : "segera";
   useEffect(() => {
-    if (!isReal || !voice || !route) return;
-    const key = doneNow ? "tiba" : `${route.distance}-${soon}`;
-    if ((!doneNow && soon < 0) || said.current === key) return;
-    said.current = key;
-    const s = route.steps[soon];
-    say(doneNow ? `Anda sampai di ${selected?.name}` : s.icon === "tiba" ? "Tujuan Anda sebentar lagi" : `Sebentar lagi, ${s.text}`);
-  }, [isReal, voice, route, soon, doneNow, selected]);
+    if (!isReal || !route || (!cue && !doneNow)) return;
+    const key = doneNow ? "tiba" : `${route.distance}-${nextStep}-${cue}`;
+    if (said.current.has(key)) return;
+    said.current.add(key);
+    // Kalau sudah di belokannya, pemberitahuan "sebentar lagi" tidak perlu menyusul.
+    said.current.add(`${route.distance}-${nextStep}-segera`);
+    if (!voice) return;
+    const s = route.steps[nextStep];
+    speak(doneNow ? `Anda sampai di ${selected?.name}` : s.icon === "tiba" ? "Tujuan Anda sebentar lagi" : `${cue === "kini" ? "Sekarang" : "Sebentar lagi"}, ${spoken(s.text)}`, "id");
+  }, [isReal, voice, route, nextStep, cue, doneNow, selected]);
 
   // Layar tidak boleh mati selama memandu.
   useEffect(() => {
@@ -234,7 +243,7 @@ export function AroundView() {
   }, [isReal]);
 
   const go = async () => {
-    compass.enable();
+    sensors.start();
     guiding.current = true;
     setRouteError("");
     try {
@@ -245,28 +254,26 @@ export function AroundView() {
       if (!guiding.current) return;
       setRoute(r);
       lost.current = 0;
-      said.current = "";
-      setWalk({ real: true, along: 0, at: p, moving: false, done: false });
-      if (voice) say(`${fmtDist(r.distance)} ke ${selected!.name}. ${r.steps[0].text}`);
+      said.current.clear();
+      motion.current = new Motion(makeTrack(r), sensors);
+      motion.current.fix(p);
+      setWalk({ real: true, along: motion.current.along, done: false });
+      if (voice) speak(`${fmtDist(r.distance)} ke ${selected!.name}. ${spoken(r.steps[0].text)}`, "id");
     } catch (e) {
       guiding.current = false;
-      compass.disable();
+      sensors.stop();
       setRouteError((e as Error).message);
     }
   };
   const preview = () => {
     guiding.current = true;
-    setWalk({ real: false, along: 0, at: pointAt(track!, 0).at, moving: true, done: false });
+    motion.current = new Motion(track!, null, Math.min(40, Math.max(7, track!.total / 45)));
+    setWalk({ real: false, along: 0, done: false });
   };
 
-  const ahead = track && walk ? headingAt(track, walk.along) : null;
-  const facing = isReal && compass.heading !== null ? compass.heading : ahead;
-  const avatar: Avatar = {
-    at: walk?.at ?? origin,
-    heading: facing ?? (selected ? bearing(origin, selected) : 0),
-    moving: Boolean(walk?.moving && !walk.done),
-    accuracy: nearDest && me && (!walk || walk.real) ? me.accuracy : 0,
-  };
+  const idle = useRef<Pose>(standing(origin, null, 0));
+  idle.current = standing(origin, selected, nearDest && me ? me.accuracy : 0);
+  const pose = useCallback(() => motion.current?.pose() ?? idle.current, []);
 
   const pick = useCallback((s: Spot) => {
     if (!guiding.current) setSelected(s);
@@ -279,12 +286,12 @@ export function AroundView() {
     <div className="around" data-walk={walk ? "" : undefined}>
       <div className="around-map">
         <h1 className="sr">Peta 3D sekitar</h1>
-        <WalkMap center={area} avatar={avatar} spots={spots} nearest={nearest} selected={selected} route={route} guide={walk ? (facing ?? 0) : null} onPick={pick} onPan={onPan} icon={icon} />
+        <WalkMap center={area} pose={pose} spots={spots} nearest={nearest} selected={selected} route={route} track={track} along={walk ? walk.along : null} onPick={pick} onPan={onPan} icon={icon} />
         {walk && route && (
-          <div className="turn" aria-live="polite">
+          <div className="turn">
             <StepIcon weight="bold" aria-hidden />
             <span>
-              {walk.done || !step ? <strong>Anda sampai di {selected?.name}</strong> : <><strong>{step.icon === "tiba" ? `Ikuti garis biru ke ${selected?.name}` : step.text}</strong><small>{fmtDist(toStep)} lagi</small></>}
+              {walk.done || !step ? <strong role="status">Anda sampai di {selected?.name}</strong> : <><strong role="status">{step.icon === "tiba" ? `Ikuti garis biru ke ${selected?.name}` : step.text}</strong><small>{fmtNear(toStep)} lagi</small></>}
             </span>
             {walk.real && (
               <button className="icon-btn" aria-pressed={voice} onClick={() => { setVoice(!voice); speechSynthesis?.cancel(); }} aria-label={voice ? "Matikan suara" : "Nyalakan suara"}>
@@ -308,7 +315,7 @@ export function AroundView() {
       <div className="around-panel">
         {walk && route ? (
           <div className="walk-left">
-            <p className="eta"><strong>{walk.done ? "Sampai" : fmtDur((left / (route.distance || 1)) * route.duration)}</strong> {walk.done ? selected?.name : `${fmtDist(left)} ke ${selected?.name}`}</p>
+            <p className="eta"><strong>{walk.done ? "Sampai" : fmtDur((left / (route.distance || 1)) * route.duration)}</strong> {walk.done ? selected?.name : `${fmtNear(left)} ke ${selected?.name}`}</p>
             {!walk.real && <p className="muted">Ini pratinjau. Tokohnya berjalan lebih cepat dari Anda.</p>}
             <button className="btn" onClick={stop}>{walk.done ? "Selesai" : walk.real ? "Hentikan panduan" : "Tutup pratinjau"}</button>
           </div>

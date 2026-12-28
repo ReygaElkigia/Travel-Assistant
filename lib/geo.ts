@@ -240,6 +240,9 @@ export function distance(a: Point, b: Point): number {
 export const fmtDist = (m: number) =>
   m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toLocaleString("id-ID", { maximumFractionDigits: m < 9950 ? 1 : 0 })} km`;
 
+/** Untuk hitung mundur saat berjalan: lebih halus di jarak dekat. */
+export const fmtNear = (m: number) => (m < 100 ? `${Math.max(5, Math.round(m / 5) * 5)} m` : fmtDist(m));
+
 export function fmtDur(s: number) {
   const min = Math.max(1, Math.round(s / 60));
   return min < 60 ? `${min} menit` : `${Math.floor(min / 60)} jam${min % 60 ? ` ${min % 60} menit` : ""}`;

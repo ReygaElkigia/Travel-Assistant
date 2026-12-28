@@ -77,33 +77,10 @@ export function progress(t: Track, p: Point, last: number): { along: number; off
   return near.off < 30 ? near : best(0, t.total);
 }
 
-type Box3 = { part: "badan" | "gelap" | "ransel"; w: number; d: number; x?: number; y?: number; from: number; to: number };
-
-/** Tokoh pejalan kaki dari balok, seperti piktogram pada rambu. size: tinggi dalam meter. step: -1 sampai 1. */
-export function walker(at: Point, heading: number, size: number, step: number) {
-  const s = step * 0.13;
-  const boxes: Box3[] = [
-    { part: "gelap", w: 0.13, d: 0.14, x: -0.09, y: s, from: 0, to: 0.44 },
-    { part: "gelap", w: 0.13, d: 0.14, x: 0.09, y: -s, from: 0, to: 0.44 },
-    { part: "badan", w: 0.34, d: 0.2, from: 0.44, to: 0.78 },
-    { part: "gelap", w: 0.09, d: 0.12, x: -0.22, y: -s, from: 0.44, to: 0.76 },
-    { part: "gelap", w: 0.09, d: 0.12, x: 0.22, y: s, from: 0.44, to: 0.76 },
-    { part: "ransel", w: 0.26, d: 0.12, y: -0.16, from: 0.48, to: 0.76 },
-    { part: "gelap", w: 0.2, d: 0.2, from: 0.81, to: 1.02 },
-  ];
-  const sin = Math.sin(heading * R);
-  const cos = Math.cos(heading * R);
-  const put = (x: number, y: number) => {
-    const p = move(at, (x * cos + y * sin) * size, (y * cos - x * sin) * size);
-    return [p.lon, p.lat];
-  };
-  return {
-    type: "FeatureCollection" as const,
-    features: boxes.map(({ part, w, d, x = 0, y = 0, from, to }) => {
-      const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]].map(([i, j]) => put(x + (i * w) / 2, y + (j * d) / 2));
-      return { type: "Feature" as const, properties: { part, from: from * size, to: to * size }, geometry: { type: "Polygon" as const, coordinates: [ring] } };
-    }),
-  };
+/** Bagian rute yang sudah dilewati. */
+export function passed(t: Track, along: number): [number, number][] {
+  const end = pointAt(t, along).at;
+  return [...t.pts.filter((_, i) => t.cum[i] < along), end].map((p) => [p.lon, p.lat]);
 }
 
 export function circle(at: Point, radius: number, n = 28) {
