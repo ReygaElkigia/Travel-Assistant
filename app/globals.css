@@ -320,6 +320,8 @@ dialog::backdrop { background: rgb(20 23 26 / .6); }
 
 /* Street view: foto dan tombolnya di atas peta yang dilihat dari setinggi mata. */
 .street-flip { position: absolute; left: 10px; bottom: 14px; z-index: 5; }
+.city-photo { position: absolute; left: 10px; bottom: 68px; z-index: 4; }
+.city-photo small { font-weight: 500; opacity: 0.75; }
 .around[data-street] .maplibregl-ctrl-top-right, .post[data-out] { visibility: hidden; }
 .around[data-street] .maplibregl-ctrl-bottom-right { bottom: 122px; }
 .street { position: absolute; inset: 0; z-index: 2; }

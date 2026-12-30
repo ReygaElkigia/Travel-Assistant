@@ -39,6 +39,9 @@ Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas
 | Layanan | Untuk | Data yang dikirim |
 | --- | --- | --- |
 | OpenFreeMap | Peta | Area peta yang dilihat |
+| Overture Maps | Denah, tinggi, bentuk atap, dan warna gedung di halaman Sekitar | Petak peta di sekitar pengguna |
+| GSI (Jepang), IGN (Prancis), NLSC (Taiwan) | Foto udara resmi | Petak peta di sekitar pengguna |
+| Project PLATEAU (Jepang) | Gedung 3D dengan foto dinding asli | Petak gedung di sekitar pengguna. Kode kotanya dicari di GSI dengan posisi yang dibulatkan ke sekitar 10 m |
 | Photon (komoot) | Pencarian tempat | Kata pencarian dan posisi |
 | Nominatim (OpenStreetMap) | Cadangan pencarian tempat saat Photon mati | Kata pencarian dan posisi |
 | Overpass (OpenStreetMap) | Rincian tempat di halaman Sekitar. Kalau server penuh, dipakai tempat dari data peta OpenFreeMap | Koordinat pusat pencarian |
@@ -52,6 +55,12 @@ Semuanya gratis dan tanpa kunci, dengan batas pemakaian wajar. Untuk lalu lintas
 | Claude API | Fitur AI | Foto, teks, dan nama kota |
 
 Photon adalah server demo tanpa jaminan ketersediaan. Nominatim punya [aturan pemakaian](https://operations.osmfoundation.org/policies/nominatim/) yang wajib diikuti: paling banyak 1 permintaan per detik untuk seluruh pengguna situs, tanpa saran sambil mengetik, hasil disimpan sementara, dan sumber OpenStreetMap dicantumkan. Kalau pengguna situs sudah banyak, ganti keduanya dengan layanan berbayar atau server sendiri.
+
+## Gedung 3D
+
+Gedung di halaman Sekitar disusun di `lib/city`: `city.worker.ts` membaca data, `mesh.ts` membentuk dinding dan atap, dan `layer.ts` menggambarnya. Denahnya asli. Tinggi, bentuk atap, dan warna memakai data asli kalau tercatat. Kalau tidak, tinggi dan warnanya perkiraan yang umum di negara itu, dan letak jendelanya selalu rekaan. Pengecualiannya gedung berfoto di Jepang.
+
+Daftar kota Jepang ada di `public/plateau.json`. Perbarui setahun sekali dengan `npm run plateau`.
 
 ## Menambah negara
 

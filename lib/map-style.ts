@@ -2,7 +2,7 @@ import type { StyleSpecification } from "maplibre-gl";
 
 const STYLE = "https://tiles.openfreemap.org/styles/positron";
 /** Tidak pernah terlihat pada jarak pandang pejalan kaki, tetapi tetap membebani HP di setiap gambar. */
-const FAR = /^(label_|boundary|airport|landcover_ice|landcover_glacier|water_name|waterway_line_label|highway-name-path|aeroway|tunnel_)|casing$|subtle$/;
+const FAR = /^(label_|boundary|airport|landcover_ice|landcover_glacier|water_name|waterway_line_label|highway-name-path|aeroway|tunnel_|highway_)|casing$|subtle$/;
 
 let base: Promise<StyleSpecification> | undefined;
 

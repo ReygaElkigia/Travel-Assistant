@@ -7,15 +7,20 @@ import { createPortal } from "react-dom";
 import { STREET_FOV, type Look } from "@/components/StreetView";
 import type { Spot } from "@/lib/around";
 import { distance, type Route } from "@/lib/geo";
+import { CityLayer } from "@/lib/city/layer";
+import { aerial } from "@/lib/city/photo";
+import { CityScene } from "@/lib/city/scene";
 import { isPhone } from "@/lib/light";
 import { mapStyle } from "@/lib/map-style";
 import type { Point } from "@/lib/types";
 import type { Pose } from "@/lib/motion";
-import { bearing, circle, move, passed, turnBy, type Track } from "@/lib/walk";
+import { bearing, circle, move, passed, pointAt, turnBy, type Track } from "@/lib/walk";
 import { WalkerLayer } from "@/lib/walker-layer";
 
 type Props = {
   center: Point;
+  /** Kode negara, untuk memilih foto udara dan warna gedungnya. */
+  cc: string;
   /** Posisi pengguna saat ini, dibaca setiap gambar. */
   pose: () => Pose;
   spots: Spot[];
@@ -35,7 +40,7 @@ type Props = {
 };
 
 type Ml = typeof import("maplibre-gl");
-type Live = { map: MlMap; ml: Ml; walker: WalkerLayer };
+type Live = { map: MlMap; ml: Ml; walker: WalkerLayer; city: CityLayer };
 
 const line = (coords: [number, number][]) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: coords } }) as const;
 const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -65,12 +70,14 @@ function eye({ map, ml }: Live, at: Point, view: number, tilt: number) {
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, selected, route, track, along, street, look, onPick, onPan, icon }: Props) {
+export const WalkMap = memo(function WalkMap({ center, cc, pose, spots, nearest, selected, route, track, along, street, look, onPick, onPan, icon }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [failed, setFailed] = useState(false);
   const [drawn, setDrawn] = useState(false);
   const [free, setFree] = useState(false);
+  const [detail, setDetail] = useState({ loading: false, offer: false });
+  const scene = useRef<CityScene | null>(null);
   const start = useRef(center);
   const pan = useRef(onPan);
   pan.current = onPan;
@@ -98,7 +105,7 @@ export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, sel
           // Layar HP yang sangat rapat tidak perlu digambar penuh: gerakannya jadi lebih lancar.
           pixelRatio: Math.min(devicePixelRatio, isPhone() ? SHARP[0] : 2),
           minZoom: 12,
-          attributionControl: { compact: true },
+          attributionControl: false,
         });
       } catch {
         return setFailed(true);
@@ -108,8 +115,6 @@ export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, sel
       map.once("idle", () => {
         if (gone) return;
         setDrawn(true);
-        // Keterangan sumber peta dilipat jadi tombol "i" supaya tidak menutupi peta kecil.
-        box.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
       });
       map.on("moveend", (e) => {
         if (!("originalEvent" in e) || !e.originalEvent) return;
@@ -121,8 +126,9 @@ export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, sel
       }
       map.once("style.load", () => {
         const walker = new WalkerLayer(ml);
-        dress(map, walker);
-        if (!gone) setLive({ map, ml, walker });
+        const city = new CityLayer(ml);
+        dress(map, walker, city);
+        if (!gone) setLive({ map, ml, walker, city });
       });
     }, () => setFailed(true));
     return () => {
@@ -130,6 +136,50 @@ export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, sel
       m?.remove();
     };
   }, []);
+
+  // Foto udara, gedung asli, dan keterangan sumbernya mengikuti negara tujuan.
+  useEffect(() => {
+    if (!live) return;
+    const { map, ml, city } = live;
+    const air = aerial(cc);
+    const credit = new ml.AttributionControl({ compact: true, customAttribution: ["Gedung: Overture Maps", ...(air ? [air.credit] : []), ...(cc === "JP" ? ["Project PLATEAU"] : [])] });
+    map.addControl(credit);
+    // Keterangan sumber peta dilipat jadi tombol "i" supaya tidak menutupi peta kecil.
+    const fold = () => map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+    map.once("idle", fold);
+    ground(map, cc);
+    const s = (scene.current = new CityScene(map, city, cc, (d) => setDetail((old) => (old.loading === d.loading && old.offer === d.offer ? old : d))));
+    const check = () => {
+      const { guiding: led, free: loose, street: low } = view.current;
+      if (low && look.covered) return;
+      const c = map.getCenter();
+      if (low || (led && !loose)) s.look(pose().at);
+      else if (map.getZoom() > 14.8 && !map.isMoving()) s.look({ lat: c.lat, lon: c.lng });
+    };
+    const timer = setInterval(check, 700);
+    return () => {
+      clearInterval(timer);
+      map.off("idle", fold);
+      s.close();
+      scene.current = null;
+      setDetail({ loading: false, offer: false });
+      // Saat halaman ditutup, petanya sudah dibuang lebih dulu.
+      if (!map.style) return;
+      map.removeControl(credit);
+      city.clear();
+      map.setFilter("gedung-3d", ["!", ["has", "hide_3d"]]);
+    };
+  }, [live, cc, pose, look]);
+
+  // Gedung yang menutupi rute di depan pengguna dibuat tembus pandang.
+  useEffect(() => {
+    if (!live) return;
+    const from = along ?? 0;
+    const reach = track ? (along === null ? track.total : Math.min(track.total - from, 110)) : 0;
+    live.city.way = track && reach > 0 ? Array.from({ length: 9 }, (_, i) => pointAt(track, from + (reach * i) / 8).at) : [pose().at];
+    live.city.gap = track ? 3.5 : 14;
+    live.map.triggerRepaint();
+  }, [live, track, along, pose, street, center.lat, center.lon]);
 
   // Tokoh dan kamera digerakkan bersama di setiap gambar layar.
   useEffect(() => {
@@ -152,6 +202,7 @@ export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, sel
         slow = Math.max(0, slow + (now - last > 46 && now - last < 400 ? 1 : -1));
         if (slow > 25) {
           slow = 0;
+          live.city.shadows = false;
           map.setPixelRatio(Math.min(devicePixelRatio, SHARP[++sharp]));
         }
       }
@@ -290,6 +341,10 @@ export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, sel
         <SpotPin key={`${s.cat}${s.id}`} live={live} pins={pins.current} spot={s} on={selected?.id === s.id} dim={guiding && selected?.id !== s.id} near={nearest.get(s.id)} onPick={onPick}>{icon(s)}</SpotPin>
       ))}
       {guiding && free && !street && <button className="btn btn-sign walk-follow" onClick={() => setFree(false)}>Ikuti lagi</button>}
+      {drawn && detail.offer && !street && (
+        <button className="btn city-photo" onClick={() => scene.current?.allowPhotos()}>Foto gedung asli <small>± 8 MB</small></button>
+      )}
+      {drawn && detail.loading && !street && <p className="map-wait city-photo" role="status">Memuat foto gedung…</p>}
       {!drawn && <p className="map-wait" role="status">Memuat peta 3D…</p>}
     </>
   );
@@ -340,9 +395,9 @@ function SpotPin({ live, pins, spot, on, dim, near, onPick, children }: {
 }
 
 /** Menyusun lapisan 3D di atas gaya peta dasar. */
-function dress(map: MlMap, walker: WalkerLayer) {
+function dress(map: MlMap, walker: WalkerLayer, city: CityLayer) {
   const paint: [string, string, string][] = [
-    ["background", "background-color", "#e9ece6"], ["water", "fill-color", "#a9d0e8"], ["park", "fill-color", "#c5dfb4"], ["landcover_wood", "fill-color", "#b9d7a6"],
+    ["background", "background-color", "#dcd8cc"], ["water", "fill-color", "#a9d0e8"], ["park", "fill-color", "#c5dfb4"], ["landcover_wood", "fill-color", "#b9d7a6"],
   ];
   for (const [layer, prop, value] of paint) if (map.getLayer(layer)) map.setPaintProperty(layer, prop as "fill-color", value);
   if (map.getLayer("park")) map.setPaintProperty("park", "fill-opacity", 1);
@@ -357,6 +412,7 @@ function dress(map: MlMap, walker: WalkerLayer) {
   const src = (id: string) => map.addSource(id, { type: "geojson", data: empty, maxzoom: 14 });
   ["rute", "sisa", "lewat", "tiang"].forEach(src);
 
+  streets(map, labels);
   map.addLayer({
     id: "gedung-3d", type: "fill-extrusion", source: "openmaptiles", "source-layer": "building", minzoom: 14, filter: ["!", ["has", "hide_3d"]],
     paint: {
@@ -375,8 +431,51 @@ function dress(map: MlMap, walker: WalkerLayer) {
   map.addImage("panah", arrow(), { pixelRatio: 2 });
   map.addLayer({ id: "rute-panah", type: "symbol", source: "rute", minzoom: 15, layout: { "symbol-placement": "line", "symbol-spacing": 46, "icon-image": "panah", "icon-allow-overlap": true, "icon-ignore-placement": true, "icon-size": wide(0.6, 1.1) } }, labels);
   map.addLayer({ id: "lewat", type: "line", source: "lewat", layout: round, paint: { "line-color": "#9aa3a8", "line-width": wide(6, 19) } }, labels);
+  map.addLayer(city, labels);
   map.addLayer({ id: "tiang", type: "fill-extrusion", source: "tiang", paint: { "fill-extrusion-color": "#ffc61a", "fill-extrusion-height": 26, "fill-extrusion-opacity": 0.6 } }, labels);
   map.addLayer(walker, labels);
+}
+
+/** Jalan digambar selebar aslinya: trotoar, aspal, lalu garis tengahnya. */
+function streets(map: MlMap, before?: string) {
+  const perMeter = 512 / (40_075_016.686 * Math.cos((map.getCenter().lat * Math.PI) / 180));
+  const main: [string, number][] = [["motorway", 14], ["trunk", 12], ["primary", 11], ["secondary", 9], ["tertiary", 7.5], ["minor", 5.5], ["service", 3.5], ["track", 3]];
+  const wide = (more: number, foot = false): ExpressionSpecification => {
+    const at = (z: number): ExpressionSpecification => {
+      const k = perMeter * 2 ** z;
+      return foot
+        ? ["*", k, ["match", ["get", "subclass"], "pedestrian", 5, 2]]
+        : ["*", k, ["+", more, ["match", ["get", "class"], ...main.flat(), 5]]] as unknown as ExpressionSpecification;
+    };
+    return ["interpolate", ["exponential", 2], ["zoom"], 13, foot ? 0.4 : 1, 16, at(16), 23, at(23)] as unknown as ExpressionSpecification;
+  };
+  const road: ExpressionSpecification = ["all", ["match", ["get", "class"], main.map(([c]) => c), true, false], ["!=", ["get", "brunnel"], "tunnel"]];
+  const base = { type: "line", source: "openmaptiles", "source-layer": "transportation" } as const;
+  const layout = { "line-cap": "round", "line-join": "round" } as const;
+  // Rumput dan taman di dalam kota, yang tidak ada di gaya peta dasarnya.
+  map.addLayer({ id: "rumput", type: "fill", source: "openmaptiles", "source-layer": "landcover", minzoom: 14, filter: ["match", ["get", "class"], ["grass", "wetland"], true, false], paint: { "fill-color": "#b9d3a2" } }, before);
+  map.addLayer({ id: "alun-alun", type: "fill", source: "openmaptiles", "source-layer": "transportation", minzoom: 14.5, filter: ["all", ["==", ["geometry-type"], "Polygon"], ["==", ["get", "class"], "path"]], paint: { "fill-color": "#cfc4b0" } }, before);
+  map.addLayer({ ...base, id: "jalan-kaki", minzoom: 14, layout, filter: ["all", ["==", ["get", "class"], "path"], ["!=", ["get", "brunnel"], "tunnel"]], paint: { "line-color": ["match", ["get", "subclass"], "steps", "#b9ab95", "#cbbfa9"], "line-width": wide(0, true) } }, before);
+  map.addLayer({ ...base, id: "jalan-trotoar", minzoom: 14.5, layout, filter: ["all", road, ["match", ["get", "class"], ["service", "track", "motorway"], false, true]], paint: { "line-color": "#c3bfb4", "line-width": wide(3.6) } }, before);
+  map.addLayer({ ...base, id: "jalan-aspal", layout, filter: road, paint: { "line-color": ["match", ["get", "class"], ["service", "track"], "#9b9b97", "#85888a"], "line-width": wide(0) } }, before);
+  map.addLayer({
+    ...base, id: "jalan-garis", minzoom: 16.5, filter: ["all", ["match", ["get", "class"], ["trunk", "primary", "secondary", "tertiary"], true, false], ["!=", ["get", "brunnel"], "tunnel"]],
+    paint: { "line-color": "#f2f1ea", "line-width": ["interpolate", ["exponential", 2], ["zoom"], 16.5, 0.6, 20, 0.16 * perMeter * 2 ** 20], "line-dasharray": [16, 16] },
+  }, before);
+}
+
+const DRAWN = ["jalan-kaki", "jalan-trotoar", "jalan-aspal", "jalan-garis"];
+/** Memasang foto udara sebagai tanah kalau negaranya menyediakan. Jalannya sudah terlihat di foto itu. */
+function ground(map: MlMap, cc: string) {
+  if (map.getLayer("foto-udara")) map.removeLayer("foto-udara");
+  if (map.getSource("foto-udara")) map.removeSource("foto-udara");
+  const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  const air = saving ? undefined : aerial(cc);
+  if (air) {
+    map.addSource("foto-udara", { type: "raster", tiles: [air.url], tileSize: 256, minzoom: 14, maxzoom: isPhone() ? Math.min(18, air.zoom) : air.zoom });
+    map.addLayer({ id: "foto-udara", type: "raster", source: "foto-udara", minzoom: 14, paint: { "raster-fade-duration": 0, "raster-brightness-min": 0.05 } }, "jalan-kaki");
+  }
+  for (const id of DRAWN) map.setLayoutProperty(id, "visibility", air ? "none" : "visible");
 }
 
 /** Di street view gedung tampil setinggi aslinya dan berjendela. Tulisan peta disembunyikan karena terbaring di jalan. */

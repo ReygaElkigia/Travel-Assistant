@@ -323,7 +323,7 @@ export function AroundView() {
     <div className="around" data-walk={walk ? "" : undefined} data-street={street ? "" : undefined}>
       <div className="around-map">
         <h1 className="sr">Peta 3D sekitar</h1>
-        <WalkMap center={area} pose={pose} spots={spots} nearest={nearest} selected={selected} route={route} track={track} along={walk ? Math.floor(walk.along / 3) * 3 : null} street={street} look={look} onPick={pick} onPan={onPan} icon={icon} />
+        <WalkMap center={area} cc={dest?.cc ?? ""} pose={pose} spots={spots} nearest={nearest} selected={selected} route={route} track={track} along={walk ? Math.floor(walk.along / 3) * 3 : null} street={street} look={look} onPick={pick} onPan={onPan} icon={icon} />
         {street && <StreetView pose={pose} look={look} ahead={walk && track && !walk.done ? headingAt(track, walk.along) : null} onStep={walk ? null : forward} onClose={flip} />}
         {!street && <button className="btn btn-ink street-flip" onClick={flip}><PersonSimpleWalkIcon weight="fill" aria-hidden /> Street view</button>}
         {walk && route && (

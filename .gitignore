@@ -10,3 +10,4 @@ certificates/
 .vercel/
 .DS_Store
 public/maplibre/
+/public/draco/
