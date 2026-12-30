@@ -1,6 +1,6 @@
 "use client";
 
-import { DeviceRotateIcon, MicrophoneIcon, SpeakerHighIcon, SpinnerGapIcon, StopIcon, XIcon } from "@phosphor-icons/react";
+import { DeviceRotateIcon, MicrophoneIcon, SpeakerHighIcon, SpinnerGapIcon, StopIcon, XIcon } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { isRtl, langName } from "@/lib/countries";
 import type { Translation } from "@/lib/types";

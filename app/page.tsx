@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowRightIcon, CameraIcon, ChatCircleTextIcon, HandWavingIcon, PathIcon, PersonSimpleWalkIcon, PhoneIcon, SpeakerHighIcon, TranslateIcon } from "@phosphor-icons/react";
-import Link from "next/link";
+import { ArrowRightIcon, CameraIcon, ChatCircleTextIcon, HandWavingIcon, PathIcon, PersonSimpleWalkIcon, PhoneIcon, SpeakerHighIcon, TranslateIcon } from "@/components/icons";
+import { Go } from "@/components/Go";
 import { useEffect, useState } from "react";
 import { useTrip } from "@/components/trip";
 import { isRtl } from "@/lib/countries";
@@ -32,11 +32,11 @@ export default function Home() {
         </section>
         <nav className="board" aria-label="Bantuan pemandu">
           {BOARD.map(({ href, label, hint, Icon }) => (
-            <Link key={href} href={href}>
+            <Go key={href} href={href}>
               <span className="picto"><Icon weight="fill" aria-hidden /></span>
               <span><strong>{label}</strong><small>{hint}</small></span>
               <ArrowRightIcon weight="bold" aria-hidden />
-            </Link>
+            </Go>
           ))}
         </nav>
       </div>
@@ -56,7 +56,7 @@ export default function Home() {
         <section className="block">
           <h2>Cari di sekitar</h2>
           <div className="chips">
-            {CATEGORIES.map((c) => <Link key={c.id} className="chip" href={`/rute?cari=${c.id}`}>{c.label}</Link>)}
+            {CATEGORIES.map((c) => <Go key={c.id} className="chip" href={`/rute?cari=${c.id}`}>{c.label}</Go>)}
           </div>
         </section>
 
@@ -66,7 +66,7 @@ export default function Home() {
             <ul className="tips">
               {[country.guide.donts[0], country.guide.dos[0], country.guide.tipping].map((t) => <li key={t}>{t}</li>)}
             </ul>
-            <Link className="more" href="/budaya">Semua kebiasaan di {country.name} <ArrowRightIcon weight="bold" /></Link>
+            <Go className="more" href="/budaya">Semua kebiasaan di {country.name} <ArrowRightIcon weight="bold" /></Go>
           </section>
         )}
 

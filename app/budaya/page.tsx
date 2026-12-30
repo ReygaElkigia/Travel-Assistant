@@ -1,7 +1,7 @@
 "use client";
 
-import { CheckIcon, PhoneIcon, ProhibitIcon } from "@phosphor-icons/react";
-import Link from "next/link";
+import { CheckIcon, PhoneIcon, ProhibitIcon } from "@/components/icons";
+import { Go } from "@/components/Go";
 import { useEffect, useState } from "react";
 import { useTrip } from "@/components/trip";
 import type { Guide } from "@/lib/countries";
@@ -89,7 +89,7 @@ function Generated() {
       {state === "tanpa-ai" && (
         <div className="notice">
           <p>Panduan untuk negara ini belum tersedia. Kamera, rute, dan terjemahan tetap bisa dipakai di sini.</p>
-          <Link className="btn" href="/bicara">Buka Bicara</Link>
+          <Go className="btn" href="/bicara">Buka Bicara</Go>
         </div>
       )}
     </div>

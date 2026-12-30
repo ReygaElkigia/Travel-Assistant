@@ -1,6 +1,6 @@
 "use client";
 
-import { MagnifyingGlassIcon, NavigationArrowIcon, SpinnerGapIcon } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon, NavigationArrowIcon, SpinnerGapIcon } from "@/components/icons";
 import { useEffect, useState } from "react";
 import { getCountry } from "@/lib/countries";
 import { searchCity, submitCity } from "@/lib/geo";

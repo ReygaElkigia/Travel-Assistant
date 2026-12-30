@@ -2,10 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Overpass } from "next/font/google";
 import { Shell } from "@/components/Shell";
 import { TripProvider } from "@/components/trip";
-import "maplibre-gl/dist/maplibre-gl.css";
 import "./globals.css";
 
-const overpass = Overpass({ subsets: ["latin", "latin-ext", "vietnamese"], variable: "--font-overpass", display: "swap" });
+// Huruf beraksen lain tetap tersedia, tetapi baru diunduh kalau muncul di halaman.
+const overpass = Overpass({ subsets: ["latin"], variable: "--font-overpass", display: "swap" });
 
 export const metadata: Metadata = {
   title: { default: "Tuntun, pemandu perjalanan", template: "%s | Tuntun" },

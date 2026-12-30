@@ -1,8 +1,11 @@
 "use client";
 
+import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "@/lib/geo";
+import { isPhone } from "@/lib/light";
+import { mapStyle } from "@/lib/map-style";
 import type { Place, Point } from "@/lib/types";
 
 type Props = {
@@ -31,14 +34,17 @@ export function MapView({ center, me, places, selected, route, follow, onPick }:
   useEffect(() => {
     let m: MlMap | undefined;
     let gone = false;
-    void import("maplibre-gl").then((ml) => {
+    void Promise.all([import("maplibre-gl"), mapStyle(false)]).then(([ml, style]) => {
       if (gone || !box.current) return;
       lib.current = ml;
-      ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+      ml.setWorkerUrl(`/maplibre/maplibre-gl-worker.mjs?v=${ml.getVersion()}`);
       try {
         m = new ml.Map({
           container: box.current,
-          style: "https://tiles.openfreemap.org/styles/positron",
+          style,
+          fadeDuration: 0,
+          validateStyle: false,
+          pixelRatio: Math.min(devicePixelRatio, isPhone() ? 1.5 : 2),
           center: [start.current.lon, start.current.lat],
           zoom: 13,
           attributionControl: { compact: true },

@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowUpIcon, ArrowSquareOutIcon, MapTrifoldIcon } from "@phosphor-icons/react";
+import { ArrowUpIcon, ArrowSquareOutIcon, MapTrifoldIcon } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
+import { isPhone } from "@/lib/light";
 import { loadImage, Pano } from "@/lib/pano";
 import type { Pose } from "@/lib/motion";
 import { bestShot, creditOf, shotsNear, type Credit, type Shot } from "@/lib/street";
@@ -9,7 +10,7 @@ import type { Point } from "@/lib/types";
 import { move, turnBy } from "@/lib/walk";
 
 /** Ke mana pengguna menoleh, dalam derajat dari arah badannya. Dibaca peta dan foto di setiap gambar. */
-export type Look = { yaw: number; tilt: number };
+export type Look = { yaw: number; tilt: number; /** Foto sedang menutupi peta, jadi petanya tidak perlu digambar. */ covered: boolean };
 /** Sudut pandang tegak, sama untuk peta 3D dan foto supaya pergantiannya tidak terasa melompat. */
 export const STREET_FOV = 62;
 
@@ -71,6 +72,9 @@ export function StreetView({ pose, look, ahead, onStep, onClose }: Props) {
     const images = new Map<string, Promise<HTMLImageElement>>();
     let wanted: string | null = null;
     let over = false;
+    // Satu foto memakai sekitar 8 MB memori setelah dibuka.
+    const keep = isPhone() ? 4 : 12;
+    let near: Shot[] = [];
     let asked: Point | null = null;
     const image = (s: Shot) => {
       let job = images.get(s.id);
@@ -78,23 +82,32 @@ export function StreetView({ pose, look, ahead, onStep, onClose }: Props) {
         job = loadImage(s.src);
         images.set(s.id, job);
         job.catch(() => bad.add(s.id));
-        if (images.size > 14) images.delete(images.keys().next().value!);
+        if (images.size > keep) images.delete(images.keys().next().value!);
       }
       return job;
     };
-    const add = (list: Shot[]) => { if (!over) list.forEach((s) => all.set(s.id, s)); };
+    const around = () => { near = [...all.values()].filter((s) => Math.abs(s.lat - asked!.lat) < 0.0012 && Math.abs(s.lon - asked!.lon) < 0.002); };
+    const add = (list: Shot[]) => {
+      if (over) return;
+      list.forEach((s) => all.set(s.id, s));
+      around();
+    };
     const choose = () => {
       const p = pose();
       const view = p.heading + look.yaw;
       if (!asked || Math.abs(asked.lat - p.at.lat) + Math.abs(asked.lon - p.at.lon) > 0.0004) {
         asked = p.at;
+        around();
         shotsNear(p.at, add);
       }
-      const usable = [...all.values()].filter((s) => !bad.has(s.id) && (!s.round || pano.current));
+      const usable = near.filter((s) => !bad.has(s.id) && (!s.round || pano.current));
       const best = bestShot(usable, p.at, view, wanted ?? undefined);
       if ((best?.id ?? null) !== wanted) {
         wanted = best?.id ?? null;
-        if (!best) setSeen(null);
+        if (!best) {
+          look.covered = false;
+          setSeen(null);
+        }
         else image(best).then((i) => { if (!over && wanted === best.id) setSeen({ shot: best, image: i }); }, () => { if (wanted === best.id) wanted = null; });
       }
       if (p.speed < 0.3) return;
@@ -134,12 +147,16 @@ export function StreetView({ pose, look, ahead, onStep, onClose }: Props) {
 
   useEffect(() => {
     let heading = pose().heading;
-    let frame = requestAnimationFrame(function tick() {
+    let since = 0;
+    let frame = requestAnimationFrame(function tick(now) {
       frame = requestAnimationFrame(tick);
       const p = pose();
       heading += turnBy(heading, p.heading) * 0.12;
       const view = heading + look.yaw;
       const { showing: s, ahead: to } = live.current;
+      // Peta baru berhenti digambar setelah fotonya selesai memudar masuk.
+      if (!s) since = now;
+      look.covered = now - since > 500;
       if (s?.shot.round) pano.current?.draw(view, look.tilt, STREET_FOV);
       else if (s && flat.current) {
         const x = 50 + Math.max(-1, Math.min(1, turnBy(s.shot.heading, view) / 38)) * 50;
@@ -148,7 +165,10 @@ export function StreetView({ pose, look, ahead, onStep, onClose }: Props) {
       }
       if (arrow.current && to !== null) arrow.current.style.setProperty("--turn", `${turnBy(view, to).toFixed(1)}deg`);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      look.covered = false;
+    };
   }, [pose, look]);
 
   const aim = (yaw: number, tilt: number) => {
@@ -160,7 +180,7 @@ export function StreetView({ pose, look, ahead, onStep, onClose }: Props) {
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    grab.current = { x: e.clientX, y: e.clientY, ...look };
+    grab.current = { x: e.clientX, y: e.clientY, yaw: look.yaw, tilt: look.tilt };
   };
   const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const g = grab.current;

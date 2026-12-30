@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowCounterClockwiseIcon, CameraIcon, ImageIcon, SpeakerHighIcon, WarningIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, CameraIcon, ImageIcon, SpeakerHighIcon, WarningIcon } from "@/components/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTrip } from "@/components/trip";
 import { isRtl, LANGS, langName } from "@/lib/countries";

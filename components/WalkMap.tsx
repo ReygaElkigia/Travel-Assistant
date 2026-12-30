@@ -1,11 +1,14 @@
 "use client";
 
+import "maplibre-gl/dist/maplibre-gl.css";
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap, Marker } from "maplibre-gl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { STREET_FOV, type Look } from "@/components/StreetView";
 import type { Spot } from "@/lib/around";
 import { distance, type Route } from "@/lib/geo";
+import { isPhone } from "@/lib/light";
+import { mapStyle } from "@/lib/map-style";
 import type { Point } from "@/lib/types";
 import type { Pose } from "@/lib/motion";
 import { bearing, circle, move, passed, turnBy, type Track } from "@/lib/walk";
@@ -39,7 +42,9 @@ const empty: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: 
 
 const SKY = { "sky-color": "#86bfe4", "horizon-color": "#e6eff0", "fog-color": "#e9ece6", "sky-horizon-blend": 0.7, "horizon-fog-blend": 0.6, "fog-ground-blend": 0.75 };
 const LOOK = { pitch: 55, zoom: 16.2 };
-const WALK = { pitch: 60, zoom: 18.1 };
+const WALK = { pitch: 57, zoom: 18.1 };
+/** Kerapatan gambar di HP, dari yang biasa sampai yang paling ringan. Diturunkan sendiri kalau gambarnya tersendat. */
+const SHARP = [1.5, 1.2, 1];
 
 /** Gedung dipendekkan saat memandu, supaya jalan dan penanda di belakangnya tetap tampak. */
 const buildingHeight = (max: number): ExpressionSpecification => ["min", max, ["coalesce", ["get", "render_height"], 5]];
@@ -60,7 +65,7 @@ function eye({ map, ml }: Live, at: Point, view: number, tilt: number) {
 
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function WalkMap({ center, pose, spots, nearest, selected, route, track, along, street, look, onPick, onPan, icon }: Props) {
+export const WalkMap = memo(function WalkMap({ center, pose, spots, nearest, selected, route, track, along, street, look, onPick, onPan, icon }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [failed, setFailed] = useState(false);
@@ -76,19 +81,22 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
   useEffect(() => {
     let m: MlMap | undefined;
     let gone = false;
-    void import("maplibre-gl").then((ml) => {
+    void Promise.all([import("maplibre-gl"), mapStyle(true)]).then(([ml, style]) => {
       if (gone || !box.current) return;
-      ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+      ml.setWorkerUrl(`/maplibre/maplibre-gl-worker.mjs?v=${ml.getVersion()}`);
       try {
         m = new ml.Map({
           container: box.current,
-          style: "https://tiles.openfreemap.org/styles/positron",
+          style,
+          fadeDuration: 0,
+          crossSourceCollisions: false,
+          validateStyle: false,
           center: [start.current.lon, start.current.lat],
           ...LOOK,
           bearing: -20,
           maxPitch: 72,
           // Layar HP yang sangat rapat tidak perlu digambar penuh: gerakannya jadi lebih lancar.
-          pixelRatio: Math.min(devicePixelRatio, 2),
+          pixelRatio: Math.min(devicePixelRatio, isPhone() ? SHARP[0] : 2),
           minZoom: 12,
           attributionControl: { compact: true },
         });
@@ -130,10 +138,23 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
     let { at, heading } = pose();
     let last = 0;
     let gaze = "";
+    // Berjalan kaki sudah tampak mulus dengan 30 gambar per detik. Di HP itu menghemat separuh kerja dan baterai.
+    const phone = isPhone();
+    const gap = phone ? 30 : 12;
+    let sharp = 0;
+    let slow = 0;
     let frame = requestAnimationFrame(function tick(now) {
       frame = requestAnimationFrame(tick);
-      // Layar 120 Hz cukup digambar 60 kali per detik, supaya hemat baterai.
-      if (now - last < 12) return;
+      const { guiding: led, free: loose, street: low } = view.current;
+      // Di balik foto, petanya tidak terlihat. Saat tidak memandu, tokohnya cukup diperiksa sesekali.
+      if (now - last < (led || low ? gap : 100) || (low && look.covered)) return;
+      if (phone && led && sharp < SHARP.length - 1) {
+        slow = Math.max(0, slow + (now - last > 46 && now - last < 400 ? 1 : -1));
+        if (slow > 25) {
+          slow = 0;
+          map.setPixelRatio(Math.min(devicePixelRatio, SHARP[++sharp]));
+        }
+      }
       const dt = Math.min(0.2, (now - last) / 1000);
       last = now;
       const t = pose();
@@ -143,7 +164,7 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
       const off = turnBy(heading, t.heading);
       heading += off * (1 - Math.exp(-dt * (4 + Math.abs(off) / 10)));
 
-      if (view.current.street) {
+      if (low) {
         const key = [at.lat.toFixed(7), at.lon.toFixed(7), (heading + look.yaw).toFixed(2), look.tilt.toFixed(2)].join();
         if (key !== gaze) eye(live, at, heading + look.yaw, look.tilt);
         if (key !== gaze) hide(pins.current, at, heading + look.yaw);
@@ -164,7 +185,6 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
         Object.assign(walker, { at, heading, size, ring: walker.ring ? walker.ring + (ring - walker.ring) * (1 - Math.exp(-dt * 4)) : ring, phase, swing: swing < 0.01 ? 0 : swing });
         map.triggerRepaint();
       }
-      const { guiding: led, free: loose } = view.current;
       if (!led || loose || map.isMoving()) return;
       const turn = turnBy(map.getBearing(), heading);
       const c = map.getCenter();
@@ -205,8 +225,9 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
   useEffect(() => {
     if (!live || street) return;
     const { map } = live;
-    map.setPaintProperty("gedung-3d", "fill-extrusion-height", buildingHeight(guiding ? 14 : 90));
-    map.setPaintProperty("gedung-3d", "fill-extrusion-opacity", guiding ? 0.72 : 0.9);
+    map.setPaintProperty("gedung-3d", "fill-extrusion-height", buildingHeight(guiding ? 9 : 90));
+    // Nama jalan sudah ada di petunjuk belokannya. Menata tulisannya terus-menerus terlalu berat untuk HP.
+    if (isPhone()) for (const l of map.getStyle().layers) if (l.type === "symbol") map.setLayoutProperty(l.id, "visibility", guiding ? "none" : "visible");
     setFree(false);
     const { at: p, heading } = pose();
     const h = map.getContainer().clientHeight;
@@ -259,7 +280,9 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
   }, [live, spots]);
 
   if (failed) return <div className="map map-failed"><p>Peta 3D tidak bisa ditampilkan di browser ini. Daftar tempat dan petunjuk jalannya tetap bisa dipakai.</p></div>;
-  const shown = selected && !spots.some((s) => s.id === selected.id) ? [...spots, selected] : spots;
+  const all = selected && !spots.some((s) => s.id === selected.id) ? [...spots, selected] : spots;
+  // Saat memandu, papan lain cukup yang terdekat per jenis.
+  const shown = guiding ? all.filter((s) => s.id === selected?.id || nearest.has(s.id)) : all;
   return (
     <>
       <div ref={box} className="map" role="region" aria-label="Peta 3D sekitar" />
@@ -270,7 +293,7 @@ export function WalkMap({ center, pose, spots, nearest, selected, route, track, 
       {!drawn && <p className="map-wait" role="status">Memuat peta 3D…</p>}
     </>
   );
-}
+});
 
 type Pin = { marker: Marker; boost: number; on: boolean };
 
@@ -330,7 +353,8 @@ function dress(map: MlMap, walker: WalkerLayer) {
   map.setLight({ anchor: "map", position: [1.3, 215, 40], intensity: 0.38, color: "#fff" });
 
   const labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-  const src = (id: string) => map.addSource(id, { type: "geojson", data: empty });
+  // Tanpa batas ini, garis rute dipecah menjadi belasan petak yang digambar satu per satu.
+  const src = (id: string) => map.addSource(id, { type: "geojson", data: empty, maxzoom: 14 });
   ["rute", "sisa", "lewat", "tiang"].forEach(src);
 
   map.addLayer({
@@ -339,7 +363,8 @@ function dress(map: MlMap, walker: WalkerLayer) {
       "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 5], 0, "#e2ddd0", 30, "#d3d2cb", 120, "#b9c3c9"],
       "fill-extrusion-height": buildingHeight(90),
       "fill-extrusion-base": ["min", 8, ["coalesce", ["get", "render_min_height"], 0]],
-      "fill-extrusion-opacity": 0.9,
+      // Gedung tembus pandang digambar dua kali oleh kartu grafis, jadi dibuat padat.
+      "fill-extrusion-opacity": 1,
     },
   }, labels);
   const round = { "line-cap": "round", "line-join": "round" } as const;
@@ -360,10 +385,9 @@ function dressStreet(map: MlMap, on: boolean) {
   map.setPaintProperty("gedung-3d", "fill-extrusion-pattern", on ? "jendela" : undefined);
   map.setPaintProperty("gedung-3d", "fill-extrusion-height", on ? ["coalesce", ["get", "render_height"], 5] : buildingHeight(90));
   map.setPaintProperty("gedung-3d", "fill-extrusion-base", on ? ["coalesce", ["get", "render_min_height"], 0] : ["min", 8, ["coalesce", ["get", "render_min_height"], 0]]);
-  map.setPaintProperty("gedung-3d", "fill-extrusion-opacity", on ? 1 : 0.9);
   map.setLayoutProperty("tiang", "visibility", on ? "none" : "visible");
   for (const l of map.getStyle().layers) {
-    if (l.type !== "symbol" || l.id === "rute-panah" || l.id.includes("shield")) continue;
+    if (l.type !== "symbol") continue;
     map.setLayoutProperty(l.id, "visibility", on ? "none" : "visible");
   }
 }

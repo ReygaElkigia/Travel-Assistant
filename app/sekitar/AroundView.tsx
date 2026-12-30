@@ -4,10 +4,11 @@ import {
   ArmchairIcon, ArrowBendUpLeftIcon, ArrowBendUpRightIcon, ArrowLeftIcon, ArrowUDownLeftIcon, ArrowUpIcon, DropIcon, FirstAidIcon, FlagCheckeredIcon,
   ForkKnifeIcon, HospitalIcon, MoneyIcon, MosqueIcon, NavigationArrowIcon, PersonSimpleWalkIcon, PlayIcon, PoliceCarIcon, SpeakerHighIcon, SpeakerSlashIcon, StorefrontIcon,
   ToiletIcon, TrainIcon, XIcon,
-} from "@phosphor-icons/react";
+} from "@/components/icons";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { OriginNote } from "@/components/OriginNote";
-import { StreetView, type Look } from "@/components/StreetView";
+import type { Look } from "@/components/StreetView";
 import { useTrip } from "@/components/trip";
 import { WalkMap } from "@/components/WalkMap";
 import { around, askAgain, KINDS, kindOf, type Around, type AroundId, type Spot } from "@/lib/around";
@@ -17,6 +18,8 @@ import type { Point } from "@/lib/types";
 import { Motion, standing, type Pose } from "@/lib/motion";
 import { Sensors } from "@/lib/sensors";
 import { headingAt, makeTrack, move, pointAt, type Track } from "@/lib/walk";
+
+const StreetView = dynamic(() => import("@/components/StreetView").then((m) => m.StreetView), { ssr: false });
 
 const ICON: Record<AroundId, typeof DropIcon> = {
   air: DropIcon, toilet: ToiletIcon, mushola: MosqueIcon, halal: ForkKnifeIcon, makan: ForkKnifeIcon, minimarket: StorefrontIcon, atm: MoneyIcon,
@@ -76,7 +79,7 @@ export function AroundView() {
   const [walk, setWalk] = useState<Walk | null>(null);
   const [voice, setVoice] = useState(true);
   const [street, setStreet] = useState(false);
-  const [look] = useState<Look>(() => ({ yaw: 0, tilt: 0 }));
+  const [look] = useState<Look>(() => ({ yaw: 0, tilt: 0, covered: false }));
   /** Tempat berdiri di street view setelah pengguna menekan Maju. */
   const [spot, setSpot] = useState<Pose | null>(null);
   const from = useRef(origin);
@@ -152,15 +155,19 @@ export function AroundView() {
     return () => ac.abort();
   }, [wanted, area, retry]);
 
+  /** Selama memandu, daftar dan papannya tidak perlu disusun ulang di setiap titik GPS. */
+  const here = useRef(origin);
+  if (!walk) here.current = origin;
+  const start = here.current;
   /** Per jenis, urut dari yang terdekat ke pengguna. */
   const groups = useMemo(() => {
-    const base = browsing ? area : origin;
+    const base = browsing ? area : start;
     return KINDS.filter((k) => on.includes(k.id)).map((k) => ({
       kind: k,
       reach: found[k.id]?.reach,
       list: (found[k.id]?.list ?? []).map((s) => ({ s, d: distance(base, s) })).sort((a, b) => a.d - b.d).slice(0, PINS),
     }));
-  }, [found, on, origin, area, browsing]);
+  }, [found, on, start, area, browsing]);
   const spots = useMemo(() => groups.flatMap((g) => g.list.map((x) => x.s)), [groups]);
   /** Rincian bisa menyusul setelah tempatnya dipilih. */
   const detail = selected && (spots.find((s) => s.id === selected.id && s.cat === selected.cat) ?? selected);
@@ -215,10 +222,10 @@ export function AroundView() {
       const m = motion.current;
       if (!m) return;
       m.tick(t);
-      if (t - told < 200) return;
+      if (t - told < 250) return;
       told = t;
       const done = !now.current?.real && m.ended;
-      setWalk((w) => (w && (done || Math.abs(w.along - m.along) > 0.5) ? { ...w, along: m.along, done: done || w.done } : w));
+      setWalk((w) => (w && (done || Math.abs(w.along - m.along) > 1) ? { ...w, along: m.along, done: done || w.done } : w));
     });
     return () => cancelAnimationFrame(frame);
   }, [running]);
@@ -316,7 +323,7 @@ export function AroundView() {
     <div className="around" data-walk={walk ? "" : undefined} data-street={street ? "" : undefined}>
       <div className="around-map">
         <h1 className="sr">Peta 3D sekitar</h1>
-        <WalkMap center={area} pose={pose} spots={spots} nearest={nearest} selected={selected} route={route} track={track} along={walk ? walk.along : null} street={street} look={look} onPick={pick} onPan={onPan} icon={icon} />
+        <WalkMap center={area} pose={pose} spots={spots} nearest={nearest} selected={selected} route={route} track={track} along={walk ? Math.floor(walk.along / 3) * 3 : null} street={street} look={look} onPick={pick} onPan={onPan} icon={icon} />
         {street && <StreetView pose={pose} look={look} ahead={walk && track && !walk.done ? headingAt(track, walk.along) : null} onStep={walk ? null : forward} onClose={flip} />}
         {!street && <button className="btn btn-ink street-flip" onClick={flip}><PersonSimpleWalkIcon weight="fill" aria-hidden /> Street view</button>}
         {walk && route && (

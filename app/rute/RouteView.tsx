@@ -3,8 +3,8 @@
 import {
   ArrowBendUpLeftIcon, ArrowBendUpRightIcon, ArrowLeftIcon, ArrowUDownLeftIcon, ArrowUpIcon, BicycleIcon, CarIcon, FlagCheckeredIcon,
   MagnifyingGlassIcon, NavigationArrowIcon, PersonSimpleWalkIcon, SpeakerHighIcon, TaxiIcon, TrainIcon, XIcon,
-} from "@phosphor-icons/react";
-import Link from "next/link";
+} from "@/components/icons";
+import { Go } from "@/components/Go";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MapView } from "@/components/MapView";
@@ -174,7 +174,7 @@ export function RouteView() {
             {error && <p className="notice notice-bad" role="alert">{error}</p>}
             {status === "mencari" && <p className="progress" aria-live="polite">Mencari di sekitar {nearDest ? "Anda" : dest!.name}…</p>}
             {status === "kosong" && <p className="notice">Tidak ada hasil di sekitar sini. Coba kata lain, atau tulis nama tempatnya dalam bahasa Inggris.</p>}
-            {status === "diam" && !places.length && !error && <p className="muted">Cari nama tempat, atau ketuk salah satu kebutuhan di atas. Sedang jalan kaki? <Link href="/sekitar">Lihat sekitar dalam peta 3D</Link>.</p>}
+            {status === "diam" && !places.length && !error && <p className="muted">Cari nama tempat, atau ketuk salah satu kebutuhan di atas. Sedang jalan kaki? <Go href="/sekitar">Lihat sekitar dalam peta 3D</Go>.</p>}
             <ol className="rows">
               {places.map((p, i) => (
                 <li key={p.id}>

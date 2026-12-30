@@ -5,6 +5,8 @@ const config: NextConfig = {
   turbopack: { resolveAlias: { "onnxruntime-web": "onnxruntime-web/wasm" } },
   async headers() {
     return [
+      // Alamatnya memuat versi peta, jadi HP cukup mengunduhnya sekali.
+      { source: "/maplibre/:file*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
       {
         source: "/(.*)",
         headers: [

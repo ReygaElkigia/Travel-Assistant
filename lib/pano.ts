@@ -1,3 +1,4 @@
+import { isPhone } from "./light";
 import type { Credit } from "./street";
 import { turnBy } from "./walk";
 
@@ -14,8 +15,8 @@ void main() {
 }`;
 
 const RAD = Math.PI / 180;
-/** Cukup tajam di layar HP, dan masih muat di kartu grafisnya. */
-const WIDTH = 4096;
+/** Lebar foto 360 di kartu grafis. Di HP lebih kecil: 4096 piksel memakai dua kali 33 MB. */
+const WIDTH = isPhone() ? 3072 : 4096;
 
 /** Foto 360 derajat yang dilihat dari tengahnya. */
 export class Pano {
@@ -90,7 +91,7 @@ export class Pano {
 
   draw(view: number, tilt: number, fov: number) {
     const { gl, canvas } = this;
-    const dpr = Math.min(devicePixelRatio, 2);
+    const dpr = Math.min(devicePixelRatio, isPhone() ? 1.5 : 2);
     const w = Math.round(canvas.clientWidth * dpr);
     const h = Math.round(canvas.clientHeight * dpr);
     const key = `${w} ${h} ${view.toFixed(2)} ${tilt.toFixed(2)}`;

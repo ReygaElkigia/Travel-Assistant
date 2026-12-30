@@ -1,7 +1,7 @@
 "use client";
 
-import { PaperPlaneRightIcon, StopIcon } from "@phosphor-icons/react";
-import Link from "next/link";
+import { PaperPlaneRightIcon, StopIcon } from "@/components/icons";
+import { Go } from "@/components/Go";
 import { useEffect, useRef, useState } from "react";
 import { useTrip } from "@/components/trip";
 import { hasAi } from "@/lib/translate";
@@ -83,8 +83,8 @@ export default function TanyaPage() {
         <div className="notice">
           <p><strong>Pemandu AI belum diaktifkan di situs ini.</strong> Pengelola situs perlu memasang akses Claude. Sementara itu, panduan yang sudah ditulis tetap bisa dipakai.</p>
           <div className="actions">
-            <Link className="btn btn-ink" href="/budaya">Baca kebiasaan setempat</Link>
-            <Link className="btn" href="/rute">Cari jalan</Link>
+            <Go className="btn btn-ink" href="/budaya">Baca kebiasaan setempat</Go>
+            <Go className="btn" href="/rute">Cari jalan</Go>
           </div>
         </div>
       </div>

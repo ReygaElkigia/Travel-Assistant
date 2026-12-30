@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowsOutIcon, ChatsIcon, MicrophoneIcon, SpeakerHighIcon, StopIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowsOutIcon, ChatsIcon, MicrophoneIcon, SpeakerHighIcon, StopIcon, XIcon } from "@/components/icons";
 import { useEffect, useRef, useState } from "react";
 import { LiveTalk } from "@/components/LiveTalk";
 import { useTrip } from "@/components/trip";

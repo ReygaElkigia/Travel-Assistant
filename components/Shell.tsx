@@ -1,7 +1,7 @@
 "use client";
 
-import { CameraIcon, ChatCircleTextIcon, HandWavingIcon, MapPinIcon, PathIcon, PersonSimpleWalkIcon, SignpostIcon, TranslateIcon, XIcon } from "@phosphor-icons/react";
-import Link from "next/link";
+import { CameraIcon, ChatCircleTextIcon, HandWavingIcon, MapPinIcon, PathIcon, PersonSimpleWalkIcon, SignpostIcon, TranslateIcon, XIcon } from "@/components/icons";
+import { Go } from "@/components/Go";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
 import { Picker } from "./Picker";
@@ -41,13 +41,13 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="shell">
       <a className="skip" href="#isi">Langsung ke isi</a>
       <header className="bar">
-        <Link href="/" className="wordmark-link" aria-label="Tuntun, beranda"><Wordmark /></Link>
+        <Go href="/" className="wordmark-link" aria-label="Tuntun, beranda"><Wordmark /></Go>
         <nav aria-label="Utama" className="nav">
           {NAV.map(({ href, label, Icon }) => (
-            <Link key={href} href={href} aria-current={path === href ? "page" : undefined}>
+            <Go key={href} href={href} aria-current={path === href ? "page" : undefined}>
               <Icon weight="fill" aria-hidden />
               {label}
-            </Link>
+            </Go>
           ))}
         </nav>
         <button className="where" onClick={() => dialog.current?.showModal()}>
