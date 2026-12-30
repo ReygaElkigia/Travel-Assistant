@@ -50,11 +50,22 @@ async function tiles(job: CityJob, z: number, read: (z: number, x: number, y: nu
   await Promise.all(all);
 }
 
+/** Jaringan HP sering putus sebentar, jadi setiap unduhan dicoba dua kali. */
+const twice = <T>(job: () => Promise<T>) => job().catch(() => new Promise<void>((go) => setTimeout(go, 900)).then(job));
+
 const overture = async (name: string) => {
-  const url = `${await newest()}${name}.pmtiles`;
-  const file = files.get(url) ?? new PMTiles(url);
-  files.set(url, file);
-  return async (z: number, x: number, y: number) => (await file.getZxy(z, x, y))?.data;
+  const url = `${await twice(newest)}${name}.pmtiles`;
+  return (z: number, x: number, y: number) => twice(async () => {
+    const file = files.get(url) ?? new PMTiles(url);
+    files.set(url, file);
+    try {
+      return (await file.getZxy(z, x, y))?.data;
+    } catch (e) {
+      // Daftar isi yang gagal dibaca ikut tersimpan di dalamnya, jadi mulai dari baru.
+      files.delete(url);
+      throw e;
+    }
+  });
 };
 
 /** Titik yang berhimpitan dibuang, dan setiap ring luar dipisahkan bersama lubangnya. */
@@ -109,10 +120,10 @@ async function build(job: CityJob): Promise<City> {
   const things: { at: XY; what: string }[] = [];
   const rows: Ring[] = [];
   const extras = job.light ? Promise.resolve() : Promise.all([
-    tiles(job, 14, async (z, x, y) => {
+    tiles(job, 14, (z, x, y) => twice(async () => {
       const r = await fetch(job.roads.replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`));
       return r.ok ? r.arrayBuffer() : undefined;
-    }, (t, place) => {
+    }), (t, place) => {
       const l = t.layers.transportation;
       for (let i = 0; l && i < l.length; i++) {
         const f = l.feature(i);
